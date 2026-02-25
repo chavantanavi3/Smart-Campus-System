@@ -36,6 +36,9 @@ export const ThemeProvider = ({ children }) => {
     setDarkMode(!darkMode)
   }
 
+  const toggleTheme = toggleDarkMode
+  const theme = darkMode ? 'dark' : 'light'
+
   const changeMood = (newMood) => {
     setMood(newMood)
   }
@@ -54,6 +57,8 @@ export const ThemeProvider = ({ children }) => {
   }
 
   const value = {
+    theme,
+    toggleTheme,
     darkMode,
     toggleDarkMode,
     mood,

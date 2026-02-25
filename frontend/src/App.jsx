@@ -6,6 +6,9 @@ import Layout from "./components/layout/Layout";
 
 // Public Pages
 import Homepage from "./pages/Homepage";
+import Features from './pages/Features';
+import About from './pages/About';
+import Contact from './pages/Contact';
 import Login from "./pages/auth/Login";
 import Signup from "./pages/auth/Signup";
 import ForgotPassword from "./pages/auth/ForgotPassword";
@@ -64,6 +67,9 @@ function App() {
           <Route path="/" element={<Layout />}>
             {/* Public Routes */}
             <Route index element={<Homepage />} />
+            <Route path="features" element={<Features />} />
+            <Route path="about" element={<About />} />
+            <Route path="contact" element={<Contact />} />
             <Route path="login" element={<Login />} />
             <Route path="signup" element={<Signup />} />
             <Route path="forgot-password" element={<ForgotPassword />} />
@@ -78,7 +84,6 @@ function App() {
                 </PrivateRoute>
               }
             />
-
             {/* ===== SUPER ADMIN ROUTES ===== */}
             {/* Only users with role 'super_admin' can access these */}
             <Route
