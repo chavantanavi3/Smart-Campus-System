@@ -9,13 +9,18 @@ const {
   submitAssignment,
   getMarks,
   getEvents,
+  getMessMenu,
   registerForEvent,
   createMessOrder,
   getMessOrders,
   cancelMessOrder,
   makePayment,
+  createPaymentOrder,
+  verifyPayment,
+  markPaymentFailed,
   getPaymentReceipt,
   getPaymentHistory,
+  getFees,
   triggerSOS,
   updateLocation,
   getPoints,
@@ -23,6 +28,7 @@ const {
   getProfile,
   updateProfile
 } = require('../controllers/student.controller');
+const { createComplaint, getMyComplaints } = require('../controllers/complaint.controller');
 
 // All routes require student authentication
 router.use(protect, authorize('student'));
@@ -33,6 +39,7 @@ router.put('/profile', updateProfile);
 
 // Dashboard
 router.get('/dashboard', getDashboard);
+router.get('/fees', getFees);
 
 // Attendance
 router.get('/attendance', getAttendance);
@@ -49,12 +56,16 @@ router.get('/events', getEvents);
 router.post('/events/:id/register', registerForEvent);
 
 // Mess
+router.get('/mess-menu/:day', getMessMenu);
 router.post('/mess/order', createMessOrder);
 router.get('/mess/orders', getMessOrders);
 router.put('/mess/orders/:id/cancel', cancelMessOrder);
 
 // Payments
 router.post('/payments', makePayment);
+router.post('/payments/create-order', createPaymentOrder);
+router.post('/payments/verify', verifyPayment);
+router.post('/payments/failed', markPaymentFailed);
 router.get('/payments', getPaymentHistory);
 router.get('/payments/:id/receipt', getPaymentReceipt);
 
@@ -67,5 +78,9 @@ router.get('/points', getPoints);
 
 // Chatbot
 router.post('/chatbot', chatbotQuery);
+
+// Complaints
+router.post('/complaints', createComplaint);
+router.get('/complaints', getMyComplaints);
 
 module.exports = router;

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { 
   FaBell, 
@@ -107,7 +108,7 @@ const AdminNotices = () => {
       title: notice.title,
       content: notice.content,
       category: notice.category,
-      targetAudience: notice.targetAudience,
+      targetAudience: notice.targetAudience?.filter((audience) => audience !== 'admin') || ['all'],
       targetBranches: notice.targetBranches || [],
       targetSemesters: notice.targetSemesters || [],
       isImportant: notice.isImportant,
@@ -130,14 +131,14 @@ const AdminNotices = () => {
 
   const getCategoryColor = (category) => {
     const colors = {
-      academic: 'blue',
-      event: 'green',
-      exam: 'purple',
-      holiday: 'yellow',
-      emergency: 'red',
-      general: 'gray'
+      academic: { bg: 'bg-blue-100', icon: 'text-blue-600', dark: 'dark:bg-blue-900', badge: 'badge-blue' },
+      event: { bg: 'bg-green-100', icon: 'text-green-600', dark: 'dark:bg-green-900', badge: 'badge-green' },
+      exam: { bg: 'bg-purple-100', icon: 'text-purple-600', dark: 'dark:bg-purple-900', badge: 'badge-purple' },
+      holiday: { bg: 'bg-yellow-100', icon: 'text-yellow-600', dark: 'dark:bg-yellow-900', badge: 'badge-yellow' },
+      emergency: { bg: 'bg-red-100', icon: 'text-red-600', dark: 'dark:bg-red-900', badge: 'badge-red' },
+      general: { bg: 'bg-gray-100', icon: 'text-gray-600', dark: 'dark:bg-gray-900', badge: 'badge-info' }
     }
-    return colors[category] || 'gray'
+    return colors[category] || colors['general']
   }
 
   return (
@@ -205,14 +206,14 @@ const AdminNotices = () => {
                 <div className="p-6">
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex items-center space-x-3">
-                      <div className={`w-10 h-10 bg-${getCategoryColor(notice.category)}-100 dark:bg-${getCategoryColor(notice.category)}-900 rounded-lg flex items-center justify-center`}>
-                        <FaBell className={`text-${getCategoryColor(notice.category)}-600`} />
+                      <div className={`w-10 h-10 ${getCategoryColor(notice.category).bg} ${getCategoryColor(notice.category).dark} rounded-lg flex items-center justify-center`}>
+                        <FaBell className={getCategoryColor(notice.category).icon} />
                       </div>
                       <div>
                         <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                           {notice.title}
                         </h3>
-                        <span className={`badge badge-${getCategoryColor(notice.category)}`}>
+                        <span className={`badge ${getCategoryColor(notice.category).badge}`}>
                           {notice.category}
                         </span>
                       </div>
@@ -368,7 +369,6 @@ const AdminNotices = () => {
                     <option value="students">Students</option>
                     <option value="teachers">Teachers</option>
                     <option value="parents">Parents</option>
-                    <option value="admin">Admin</option>
                   </select>
                 </div>
               </div>

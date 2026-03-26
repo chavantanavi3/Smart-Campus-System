@@ -12,7 +12,7 @@ import {
   FaFilter,
   FaSearch
 } from 'react-icons/fa'
-import { studentAPI } from '../../services/api'
+import { studentAPI, resolveAssetUrl } from '../../services/api'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 import toast from 'react-hot-toast'
 import { formatDate, formatCurrency, timeAgo } from '../../utils/helpers'
@@ -195,7 +195,7 @@ const StudentEvents = () => {
                   className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-all"
                 >
                   {event.image ? (
-                    <img src={event.image} alt={event.title} className="w-full h-40 object-cover" />
+                    <img src={resolveAssetUrl(event.image)} alt={event.title} className="w-full h-40 object-cover" />
                   ) : (
                     <div className="w-full h-40 bg-gradient-to-r from-primary-500 to-primary-600 flex items-center justify-center">
                       <FaCalendarAlt className="text-5xl text-white opacity-50" />
@@ -255,7 +255,7 @@ const StudentEvents = () => {
                   className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-all"
                 >
                   {event.image ? (
-                    <img src={event.image} alt={event.title} className="w-full h-40 object-cover" />
+                    <img src={resolveAssetUrl(event.image)} alt={event.title} className="w-full h-40 object-cover" />
                   ) : (
                     <div className="w-full h-40 bg-gradient-to-r from-primary-500 to-primary-600 flex items-center justify-center">
                       <FaCalendarAlt className="text-5xl text-white opacity-50" />
@@ -348,7 +348,7 @@ const StudentEvents = () => {
           >
             {selectedEvent.image && (
               <img 
-                src={selectedEvent.image} 
+                src={resolveAssetUrl(selectedEvent.image)} 
                 alt={selectedEvent.title}
                 className="w-full h-64 object-cover rounded-lg mb-6"
               />

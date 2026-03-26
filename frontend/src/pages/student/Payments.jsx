@@ -29,6 +29,7 @@ const StudentPayments = () => {
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [showReceiptModal, setShowReceiptModal] = useState(false)
   const [selectedPayment, setSelectedPayment] = useState(null)
+  const [processing, setProcessing] = useState(false)
   const [formData, setFormData] = useState({
     amount: '',
     type: 'tuition',
@@ -60,25 +61,93 @@ const StudentPayments = () => {
     })
   }
 
+  const loadRazorpayScript = () => {
+    if (window.Razorpay) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const script = document.createElement('script')
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+      script.async = true
+      script.onload = () => resolve(true)
+      script.onerror = () => resolve(false)
+      document.body.appendChild(script)
+    })
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     try {
-      const { data } = await studentAPI.makePayment(formData)
-      toast.success('Payment successful!')
-      setShowPaymentModal(false)
-      setFormData({
-        amount: '',
-        type: 'tuition',
-        description: '',
-        paymentMethod: 'card'
-      })
-      fetchPayments()
-      
-      // Show receipt
-      setSelectedPayment(data.payment)
-      setShowReceiptModal(true)
+      const keyId = import.meta.env.VITE_RAZORPAY_KEY_ID
+      if (!keyId) {
+        toast.error('Razorpay Key ID missing in frontend env')
+        return
+      }
+
+      const loaded = await loadRazorpayScript()
+      if (!loaded) {
+        toast.error('Failed to load Razorpay')
+        return
+      }
+
+      setProcessing(true)
+      const { data } = await studentAPI.createPaymentOrder(formData)
+
+      const options = {
+        key: keyId,
+        amount: data.order.amount,
+        currency: data.order.currency,
+        name: 'ShikshaSetu',
+        description: formData.description || `${formData.type} payment`,
+        order_id: data.order.id,
+        method: {
+          card: true,
+          upi: true,
+          netbanking: true,
+          wallet: true,
+        },
+        handler: async (response) => {
+          try {
+            const verifyRes = await studentAPI.verifyPayment({
+              orderId: response.razorpay_order_id,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+              paymentRecordId: data.paymentId,
+            })
+            toast.success('Payment successful!')
+            setShowPaymentModal(false)
+            setFormData({
+              amount: '',
+              type: 'tuition',
+              description: '',
+              paymentMethod: 'card'
+            })
+            fetchPayments()
+
+            // Show receipt
+            const receiptRes = await studentAPI.getReceipt(verifyRes.data.payment._id)
+            setSelectedPayment(receiptRes.data.receipt)
+            setShowReceiptModal(true)
+          } catch (err) {
+            toast.error(err.response?.data?.message || 'Payment verification failed')
+          } finally {
+            setProcessing(false)
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            await studentAPI.markPaymentFailed({
+              paymentRecordId: data.paymentId,
+              reason: 'Checkout dismissed'
+            })
+            setProcessing(false)
+          }
+        }
+      }
+
+      const rzp = new window.Razorpay(options)
+      rzp.open()
     } catch (error) {
       toast.error(error.response?.data?.message || 'Payment failed')
+      setProcessing(false)
     }
   }
 
@@ -397,14 +466,16 @@ const StudentPayments = () => {
                   type="button"
                   onClick={() => setShowPaymentModal(false)}
                   className="flex-1 btn-secondary"
+                  disabled={processing}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   className="flex-1 btn-primary"
+                  disabled={processing}
                 >
-                  Pay Now
+                  {processing ? 'Processing...' : 'Pay Now'}
                 </button>
               </div>
             </form>

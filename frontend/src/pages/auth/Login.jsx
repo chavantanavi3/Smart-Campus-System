@@ -1,15 +1,33 @@
-// frontend/src/pages/auth/Login.jsx
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../../context/AuthContext";
-import { motion } from "framer-motion";
-import { FaGoogle, FaGithub } from "react-icons/fa";
-import { useGoogleLogin } from "@react-oauth/google";
-import axios from "axios";
-import toast from "react-hot-toast";
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../../context/AuthContext'
+import { motion } from 'framer-motion'
+import { FaGoogle, FaGithub } from 'react-icons/fa'
+import { useGoogleLogin } from '@react-oauth/google'
+import axios from 'axios'
+import { authAPI } from '../../services/api';
+import toast from 'react-hot-toast'
+
+const getDefaultRouteByRole = (role) => {
+  switch (String(role || '').trim().toLowerCase()) {
+    case 'superadmin':
+      return '/super-admin'
+    case 'admin':
+      return '/admin'
+    case 'branchadmin':
+      return '/branch/dashboard'
+    case 'teacher':
+      return '/teacher/dashboard'
+    case 'student':
+      return '/student/dashboard'
+    case 'parent':
+      return '/parent/dashboard'
+    default:
+      return '/'
+  }
+}
 
 const Login = () => {
-  const navigate = useNavigate();
   const { login } = useAuth();
   const [formData, setFormData] = useState({
     email: "",
@@ -28,29 +46,13 @@ const Login = () => {
     e.preventDefault();
     setLoading(true);
 
-    const result = await login(formData.email, formData.password);
+    // normalize email to avoid case‑sensitivity issues
+    const result = await login(formData.email.toLowerCase().trim(), formData.password);
 
     if (result.success) {
-      // Redirect based on role
-      switch (result.role) {
-        case "super_admin":
-          navigate("/admin");
-          break;
-        case "admin":
-          navigate("/admin");
-          break;
-        case "teacher":
-          navigate("/teacher");
-          break;
-        case "student":
-          navigate("/student");
-          break;
-        case "parent":
-          navigate("/parent");
-          break;
-        default:
-          navigate("/");
-      }
+      const role = String(result.role || '').trim().toLowerCase()
+      const destination = getDefaultRouteByRole(role)
+      window.location.href = destination
     }
 
     setLoading(false);
@@ -66,14 +68,25 @@ const Login = () => {
           },
         );
 
-        const response = await axios.post("/api/auth/google", {
+        // use the same axios instance that has baseURL/credentials configured
+        const response = await authAPI.googleLogin({
           email: data.email,
           name: data.name,
           googleId: data.sub,
         });
 
-        localStorage.setItem("token", response.data.token);
-        window.location.href = "/";
+        const token = response.data?.token || response.data?.data?.token
+        const user = response.data?.user || response.data?.data?.user
+        if (!token) {
+          throw new Error('Invalid google login response')
+        }
+
+        const role = String(user?.role || 'student').trim().toLowerCase()
+        localStorage.setItem('token', token)
+        if (user) {
+          localStorage.setItem('user', JSON.stringify({ ...user, role }))
+        }
+        window.location.href = getDefaultRouteByRole(role)
       } catch (error) {
         toast.error("Google login failed");
       }

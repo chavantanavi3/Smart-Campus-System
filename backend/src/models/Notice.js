@@ -22,6 +22,15 @@ const noticeSchema = new mongoose.Schema({
   },
   targetBranches: [String],
   targetSemesters: [Number],
+  collegeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'College',
+    index: true
+  },
+  college: {
+    type: String,
+    trim: true
+  },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

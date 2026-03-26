@@ -137,7 +137,7 @@ const ChildFees = () => {
         </motion.div>
 
         {/* Charts */}
-        <div className="grid lg:grid-cols-2 gap-8 mb-8">
+            <div className="grid lg:grid-cols-2 gap-8 mb-8">
           {/* Payment Distribution */}
           <motion.div
             initial={{ opacity: 0, x: -20 }}
@@ -169,6 +169,33 @@ const ChildFees = () => {
                 </PieChart>
               </ResponsiveContainer>
             </div>
+
+            {data?.fees?.definitions?.length > 0 && (
+              <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 mb-8">
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Assigned Fees</h3>
+                <div className="space-y-3">
+                  {data.fees.definitions.map((fee) => (
+                    <div
+                      key={fee._id}
+                      className="p-4 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-semibold text-gray-900 dark:text-white">{fee.title}</p>
+                          <p className="text-sm text-gray-600 dark:text-gray-300">{fee.description || '—'}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-lg font-bold text-red-600 dark:text-red-400">₹{fee.amount}</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                            {fee.dueDate ? `Due: ${new Date(fee.dueDate).toLocaleDateString()}` : 'No due date'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </motion.div>
 
           {/* Payment History Chart */}

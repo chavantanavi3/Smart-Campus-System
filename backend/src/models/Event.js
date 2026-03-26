@@ -53,6 +53,15 @@ const eventSchema = new mongoose.Schema({
     }
   }],
   image: String,
+  collegeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'College',
+    index: true
+  },
+  college: {
+    type: String,
+    trim: true
+  },
   isActive: {
     type: Boolean,
     default: true

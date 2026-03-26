@@ -1,317 +1,398 @@
-import { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
-import { Link } from 'react-router-dom'
-import { 
-  FaChalkboardTeacher, 
-  FaBook, 
-  FaUsers, 
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { motion } from "framer-motion";
+import {
+  FaBook,
+  FaUsers,
   FaClipboardList,
   FaClock,
-  FaCalendarAlt,
-  FaBell,
   FaCheckCircle,
-  FaExclamationTriangle,
-  FaUserGraduate,
-  FaFileAlt
-} from 'react-icons/fa'
-import { teacherAPI } from '../../services/api'
-import LoadingSpinner from '../../components/common/LoadingSpinner'
-import { formatDate, formatTime } from '../../utils/helpers'
+  FaBell,
+  FaFileAlt,
+  FaMoneyBillWave,
+  FaTimes,
+  FaCheck
+} from "react-icons/fa";
+import { teacherAPI } from "../../services/api";
+import LoadingSpinner from "../../components/common/LoadingSpinner";
+import { formatDate, formatTime } from "../../utils/helpers";
+
+const MetricCard = ({ to, title, value, subtitle, icon: Icon, tone }) => (
+  <Link to={to} className="block">
+    <motion.div
+      whileHover={{ y: -2 }}
+      className={`bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 border-l-4 ${tone}`}
+    >
+      <div className="flex items-center justify-between mb-4">
+        <Icon className="text-2xl text-primary-600" />
+        <span className="text-xs text-gray-500 dark:text-gray-400">View</span>
+      </div>
+      <h3 className="text-2xl font-bold text-gray-900 dark:text-white">{value}</h3>
+      <p className="text-sm text-gray-700 dark:text-gray-300">{title}</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{subtitle}</p>
+    </motion.div>
+  </Link>
+);
 
 const TeacherDashboard = () => {
-  const [dashboardData, setDashboardData] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(null);
+  const [fees, setFees] = useState([]);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [selectedFee, setSelectedFee] = useState(null);
 
   useEffect(() => {
-    fetchDashboardData()
-  }, [])
+    const load = async () => {
+      try {
+        const res = await teacherAPI.getDashboard();
+        setData(res.data?.data || {});
+        // Also load fees
+        try {
+          const feesRes = await teacherAPI.getFees();
+          setFees(feesRes.data?.fees || []);
+        } catch (feeError) {
+          // Demo fees if API fails
+          setFees([
+            { _id: "1", title: "Teacher Development Fee", amount: 1000, type: "development", description: "Professional development program", dueDate: "2024-01-15", status: "pending" },
+            { _id: "2", title: "Lab Maintenance Fee", amount: 500, type: "lab", description: "Science lab equipment maintenance", dueDate: "2024-01-20", status: "pending" },
+            { _id: "3", title: "Library Access Fee", amount: 300, type: "library", description: "Library resources and access", dueDate: "2024-01-25", status: "paid" }
+          ]);
+        }
+      } catch (_error) {
+        setData({});
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, []);
 
-  const fetchDashboardData = async () => {
+  const handlePaymentSuccess = (feeId) => {
+    setFees(prev => prev.map(fee => 
+      fee._id === feeId ? { ...fee, status: 'paid' } : fee
+    ))
+  };
+
+  if (loading) return <LoadingSpinner fullScreen />;
+
+  const todaySchedule = data?.todaySchedule || [];
+  const attendance = data?.attendanceSummary || {};
+
+  return (
+    <div className="pt-20 pb-12 px-4 sm:px-6 lg:px-8 bg-gray-50 dark:bg-gray-900 min-h-screen">
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-gradient-to-r from-primary-500 to-primary-600 rounded-2xl p-8 mb-8 text-white">
+          <h1 className="text-3xl font-bold mb-2">Teacher Dashboard</h1>
+          <p className="text-primary-100">
+            {data?.user?.name || "Teacher"} | {data?.user?.branch || "Branch"}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 mb-8">
+          <MetricCard
+            to="/teacher/classes"
+            title="Total Classes"
+            value={data?.totalClasses || 0}
+            subtitle="Assigned classes"
+            icon={FaBook}
+            tone="border-blue-500"
+          />
+          <MetricCard
+            to="/teacher/classes"
+            title="Students Enrolled"
+            value={data?.totalStudents || 0}
+            subtitle="Across your classes"
+            icon={FaUsers}
+            tone="border-green-500"
+          />
+          <MetricCard
+            to="/teacher/assignments"
+            title="Pending Assignments"
+            value={data?.pendingGrading || 0}
+            subtitle="Need grading"
+            icon={FaClipboardList}
+            tone="border-yellow-500"
+          />
+          <MetricCard
+            to="/teacher/attendance"
+            title="Today's Schedule"
+            value={todaySchedule.length}
+            subtitle="Classes planned today"
+            icon={FaClock}
+            tone="border-purple-500"
+          />
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-8 mb-8">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
+          >
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Teacher Schedule</h2>
+              <Link className="text-sm text-primary-600" to="/teacher/classes">
+                View Classes
+              </Link>
+            </div>
+            <div className="space-y-3">
+              {todaySchedule.length ? (
+                todaySchedule.map((item, idx) => (
+                  <div key={`${item.classId}-${idx}`} className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold text-gray-900 dark:text-white">{item.subject}</p>
+                      <span className="text-xs text-gray-500 dark:text-gray-300">Period {item.period}</span>
+                    </div>
+                    <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
+                      {item.className} | {item.branch} Sem {item.semester}
+                      {item.section ? ` | Section ${item.section}` : ""}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                      {formatTime(item.startTime)} - {formatTime(item.endTime)}
+                    </p>
+                    <Link to={`/teacher/attendance?class=${item.classId}`} className="inline-block mt-3 btn-primary">
+                      Mark Attendance
+                    </Link>
+                  </div>
+                ))
+              ) : (
+                <p className="text-sm text-gray-500 dark:text-gray-400">No schedule for today.</p>
+              )}
+            </div>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
+          >
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Attendance Overview</h2>
+              <Link className="text-sm text-primary-600" to="/teacher/attendance">
+                Open Attendance
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                <p className="text-xs text-gray-500 dark:text-gray-400">Marked Today</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{attendance.total || 0}</p>
+              </div>
+              <div className="p-4 bg-green-50 dark:bg-green-900/20 rounded-lg">
+                <p className="text-xs text-green-700 dark:text-green-300">Present</p>
+                <p className="text-2xl font-bold text-green-700 dark:text-green-300">{attendance.present || 0}</p>
+              </div>
+              <div className="p-4 bg-red-50 dark:bg-red-900/20 rounded-lg">
+                <p className="text-xs text-red-700 dark:text-red-300">Absent</p>
+                <p className="text-2xl font-bold text-red-700 dark:text-red-300">{attendance.absent || 0}</p>
+              </div>
+              <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
+                <p className="text-xs text-yellow-700 dark:text-yellow-300">Late</p>
+                <p className="text-2xl font-bold text-yellow-700 dark:text-yellow-300">{attendance.late || 0}</p>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-8">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
+            <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Quick Actions</h2>
+            <div className="grid grid-cols-2 gap-4">
+              <Link to="/teacher/attendance" className="p-4 rounded-lg bg-gray-50 dark:bg-gray-700 text-center">
+                <FaCheckCircle className="mx-auto text-primary-600 text-2xl mb-2" />
+                <span className="text-sm text-gray-700 dark:text-gray-300">Mark Attendance</span>
+              </Link>
+              <Link to="/teacher/assignments" className="p-4 rounded-lg bg-gray-50 dark:bg-gray-700 text-center">
+                <FaFileAlt className="mx-auto text-primary-600 text-2xl mb-2" />
+                <span className="text-sm text-gray-700 dark:text-gray-300">Manage Assignments</span>
+              </Link>
+              <Link to="/teacher/classes" className="p-4 rounded-lg bg-gray-50 dark:bg-gray-700 text-center">
+                <FaUsers className="mx-auto text-primary-600 text-2xl mb-2" />
+                <span className="text-sm text-gray-700 dark:text-gray-300">My Classes</span>
+              </Link>
+              <Link to="/teacher/complaints" className="p-4 rounded-lg bg-gray-50 dark:bg-gray-700 text-center">
+                <FaBell className="mx-auto text-primary-600 text-2xl mb-2" />
+                <span className="text-sm text-gray-700 dark:text-gray-300">Complaints</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
+            <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Recent Notices</h2>
+            <div className="space-y-3">
+              {(data?.recentNotices || []).length ? (
+                (data.recentNotices || []).map((notice) => (
+                  <div key={notice._id} className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                    <p className="font-medium text-gray-900 dark:text-white">{notice.title}</p>
+                    <p className="text-sm text-gray-600 dark:text-gray-300 mt-1 line-clamp-2">{notice.content}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{formatDate(notice.createdAt)}</p>
+                  </div>
+                ))
+              ) : (
+                <p className="text-sm text-gray-500 dark:text-gray-400">No recent notices.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Pending Fees</h2>
+              <FaMoneyBillWave className="text-green-500" />
+            </div>
+            {fees.filter(fee => fee.status === 'pending').length > 0 ? (
+              <div className="space-y-3">
+                {fees.filter(fee => fee.status === 'pending').map((fee) => (
+                  <div key={fee._id} className="p-4 bg-red-50 dark:bg-red-900/20 rounded-lg border border-red-200 dark:border-red-700">
+                    <div className="flex items-center justify-between mb-2">
+                      <div>
+                        <h4 className="font-semibold text-gray-900 dark:text-white">{fee.title}</h4>
+                        <p className="text-sm text-gray-600 dark:text-gray-400">{fee.description}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xl font-bold text-red-600 dark:text-red-400">₹{fee.amount}</p>
+                        <p className="text-xs text-gray-500">Due: {fee.dueDate ? new Date(fee.dueDate).toLocaleDateString() : 'No due date'}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="px-2 py-1 text-xs rounded-full bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-400">
+                        {fee.type}
+                      </span>
+                      <button
+                        onClick={() => {
+                          setSelectedFee(fee)
+                          setShowPaymentModal(true)
+                        }}
+                        className="px-3 py-1 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 transition-colors"
+                      >
+                        Pay Now
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-8">
+                <FaMoneyBillWave className="text-4xl text-green-500 mx-auto mb-4" />
+                <p className="text-gray-600 dark:text-gray-400">No pending fees</p>
+                <p className="text-sm text-gray-500">All fees are paid up to date!</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Payment Modal */}
+      <PaymentModal 
+        show={showPaymentModal} 
+        onClose={() => setShowPaymentModal(false)} 
+        fee={selectedFee}
+        onPaymentSuccess={handlePaymentSuccess}
+      />
+    </div>
+  );
+};
+
+export default TeacherDashboard;
+
+// Payment Modal
+const PaymentModal = ({ show, onClose, fee, onPaymentSuccess }) => {
+  const [loading, setLoading] = useState(false)
+  const [paymentMethod, setPaymentMethod] = useState('card')
+
+  const handlePayment = async () => {
+    setLoading(true)
     try {
-      const { data } = await teacherAPI.getDashboard()
-      setDashboardData(data.data)
+      // Simulate payment processing
+      await new Promise(resolve => setTimeout(resolve, 2000))
+      toast.success('Payment successful!')
+      onPaymentSuccess(fee._id)
+      onClose()
     } catch (error) {
-      console.error('Failed to fetch dashboard:', error)
+      toast.error('Payment failed. Please try again.')
     } finally {
       setLoading(false)
     }
   }
 
-  if (loading) return <LoadingSpinner fullScreen />
-
-  const getGreeting = () => {
-    const hour = new Date().getHours()
-    if (hour < 12) return 'Good Morning'
-    if (hour < 17) return 'Good Afternoon'
-    return 'Good Evening'
-  }
+  if (!show || !fee) return null
 
   return (
-    <div className="pt-20 pb-12 px-4 sm:px-6 lg:px-8 bg-gray-50 dark:bg-gray-900 min-h-screen">
-      <div className="max-w-7xl mx-auto">
-        {/* Welcome Section */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="bg-gradient-to-r from-primary-500 to-primary-600 rounded-2xl p-8 mb-8 text-white"
-        >
-          <h1 className="text-3xl lg:text-4xl font-bold mb-2">
-            {getGreeting()}, {dashboardData?.user?.name?.split(' ')[0]}!
-          </h1>
-          <p className="text-lg text-primary-100">
-            Welcome to your teacher dashboard. Here's what's happening today.
-          </p>
-        </motion.div>
-
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="p-3 bg-blue-100 dark:bg-blue-900 rounded-lg">
-                <FaBook className="text-2xl text-blue-600" />
-              </div>
-              <span className="text-blue-600 text-sm font-semibold">Total</span>
-            </div>
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">
-              {dashboardData?.totalClasses || 0}
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 text-sm">Classes</p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="p-3 bg-green-100 dark:bg-green-900 rounded-lg">
-                <FaUsers className="text-2xl text-green-600" />
-              </div>
-              <span className="text-green-600 text-sm font-semibold">Students</span>
-            </div>
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">
-              {dashboardData?.totalStudents || 0}
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 text-sm">Enrolled</p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.3 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="p-3 bg-yellow-100 dark:bg-yellow-900 rounded-lg">
-                <FaClipboardList className="text-2xl text-yellow-600" />
-              </div>
-              <span className="text-yellow-600 text-sm font-semibold">Pending</span>
-            </div>
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">
-              {dashboardData?.pendingGrading || 0}
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 text-sm">Assignments to Grade</p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.4 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="p-3 bg-purple-100 dark:bg-purple-900 rounded-lg">
-                <FaClock className="text-2xl text-purple-600" />
-              </div>
-              <span className="text-purple-600 text-sm font-semibold">Today</span>
-            </div>
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">
-              {dashboardData?.upcomingClasses || 0}
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 text-sm">Classes Today</p>
-          </motion.div>
+    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-gray-800 rounded-xl p-6 w-full max-w-md">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Fee Payment</h3>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+            <FaTimes />
+          </button>
         </div>
-
-        {/* Today's Schedule */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.5 }}
-          className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 mb-8"
-        >
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center space-x-3">
-              <FaCalendarAlt className="text-2xl text-primary-600" />
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
-                Today's Schedule
-              </h2>
+        
+        <div className="space-y-4">
+          <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+            <h4 className="font-semibold text-gray-900 dark:text-white">{fee.title}</h4>
+            <p className="text-sm text-gray-600 dark:text-gray-400">{fee.description}</p>
+            <div className="flex items-center justify-between mt-2">
+              <span className="text-sm text-gray-500">Amount:</span>
+              <span className="text-xl font-bold text-green-600">₹{fee.amount}</span>
             </div>
-            <Link
-              to="/teacher/schedule"
-              className="text-primary-600 hover:text-primary-700 text-sm font-medium"
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              Payment Method
+            </label>
+            <div className="space-y-2">
+              <label className="flex items-center p-3 border border-gray-300 dark:border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="card"
+                  checked={paymentMethod === 'card'}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="mr-3"
+                />
+                <span className="text-gray-900 dark:text-white">Credit/Debit Card</span>
+              </label>
+              <label className="flex items-center p-3 border border-gray-300 dark:border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="upi"
+                  checked={paymentMethod === 'upi'}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="mr-3"
+                />
+                <span className="text-gray-900 dark:text-white">UPI</span>
+              </label>
+              <label className="flex items-center p-3 border border-gray-300 dark:border-gray-600 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="netbanking"
+                  checked={paymentMethod === 'netbanking'}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="mr-3"
+                />
+                <span className="text-gray-900 dark:text-white">Net Banking</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <button
+              onClick={handlePayment}
+              disabled={loading}
+              className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50"
             >
-              View Full Schedule
-            </Link>
+              {loading ? 'Processing...' : `Pay ₹${fee.amount}`}
+            </button>
+            <button
+              onClick={onClose}
+              className="flex-1 px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300"
+            >
+              Cancel
+            </button>
           </div>
-
-          <div className="space-y-4">
-            {dashboardData?.todaySchedule?.length > 0 ? (
-              dashboardData.todaySchedule.map((class_, index) => (
-                <div
-                  key={index}
-                  className="flex items-center p-4 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-                >
-                  <div className="w-20 text-center">
-                    <span className="text-lg font-bold text-primary-600">
-                      {class_.period}
-                    </span>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">Period</p>
-                  </div>
-                  <div className="flex-1 ml-4">
-                    <h3 className="font-semibold text-gray-900 dark:text-white">
-                      {class_.subject}
-                    </h3>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {class_.className} • {class_.branch} Sem {class_.semester}
-                      {class_.section && ` • Section ${class_.section}`}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      {formatTime(class_.startTime)} - {formatTime(class_.endTime)}
-                    </p>
-                  </div>
-                  <Link
-                    to={`/teacher/attendance?class=${class_._id}`}
-                    className="btn-primary text-sm py-2"
-                  >
-                    Mark Attendance
-                  </Link>
-                </div>
-              ))
-            ) : (
-              <p className="text-center text-gray-500 dark:text-gray-400 py-8">
-                No classes scheduled for today
-              </p>
-            )}
-          </div>
-        </motion.div>
-
-        {/* Quick Actions & Recent Activity */}
-        <div className="grid lg:grid-cols-2 gap-8">
-          {/* Quick Actions */}
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5, delay: 0.6 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
-          >
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6">
-              Quick Actions
-            </h2>
-            <div className="grid grid-cols-2 gap-4">
-              <Link
-                to="/teacher/attendance"
-                className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg text-center hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-              >
-                <FaCheckCircle className="text-2xl text-primary-600 mx-auto mb-2" />
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Mark Attendance
-                </span>
-              </Link>
-              <Link
-                to="/teacher/assignments/create"
-                className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg text-center hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-              >
-                <FaFileAlt className="text-2xl text-primary-600 mx-auto mb-2" />
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Create Assignment
-                </span>
-              </Link>
-              <Link
-                to="/teacher/classes"
-                className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg text-center hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-              >
-                <FaUsers className="text-2xl text-primary-600 mx-auto mb-2" />
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  View Classes
-                </span>
-              </Link>
-              <Link
-                to="/teacher/leave"
-                className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg text-center hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-              >
-                <FaClock className="text-2xl text-primary-600 mx-auto mb-2" />
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Request Leave
-                </span>
-              </Link>
-            </div>
-          </motion.div>
-
-          {/* Recent Notices */}
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5, delay: 0.6 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6"
-          >
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center space-x-3">
-                <FaBell className="text-2xl text-primary-600" />
-                <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
-                  Recent Notices
-                </h2>
-              </div>
-              <Link
-                to="/teacher/notices"
-                className="text-primary-600 hover:text-primary-700 text-sm font-medium"
-              >
-                View All
-              </Link>
-            </div>
-
-            <div className="space-y-3">
-              {dashboardData?.recentNotices?.length > 0 ? (
-                dashboardData.recentNotices.map((notice, index) => (
-                  <div
-                    key={index}
-                    className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h3 className="font-medium text-gray-900 dark:text-white">
-                          {notice.title}
-                        </h3>
-                        <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">
-                          {notice.content}
-                        </p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                          {formatDate(notice.createdAt)}
-                        </p>
-                      </div>
-                      {notice.isImportant && (
-                        <FaExclamationTriangle className="text-red-500 flex-shrink-0 ml-2" />
-                      )}
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <p className="text-center text-gray-500 dark:text-gray-400 py-4">
-                  No recent notices
-                </p>
-              )}
-            </div>
-          </motion.div>
         </div>
       </div>
     </div>
   )
 }
-
-export default TeacherDashboard

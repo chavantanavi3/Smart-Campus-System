@@ -7,7 +7,8 @@ import {
   FaTrash,
   FaEnvelope,
   FaBuilding,
-  FaUserPlus
+  FaUserPlus,
+  FaCodeBranch
 } from 'react-icons/fa'
 import { adminAPI } from '../../services/api'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
@@ -25,9 +26,25 @@ const AdminAdmins = () => {
     password: '',
     college: 'COEP'
   })
+  const [branchName, setBranchName] = useState('')
+  const [branches, setBranches] = useState([])
+  const [inviteData, setInviteData] = useState({
+    email: '',
+    role: 'branchAdmin',
+    branchName: '',
+    customMessage: ''
+  })
+  const [bulkFile, setBulkFile] = useState(null)
+  const [bulkRole, setBulkRole] = useState('')
+  const [bulkMessage, setBulkMessage] = useState('')
+  const [bulkLoading, setBulkLoading] = useState(false)
+  const [bulkSummary, setBulkSummary] = useState(null)
+  const currentUser = JSON.parse(localStorage.getItem('user') || '{}')
+  const isSuperadmin = currentUser?.role === 'superadmin'
 
   useEffect(() => {
     fetchAdmins()
+    fetchBranches()
   }, [])
 
   const fetchAdmins = async () => {
@@ -41,11 +58,87 @@ const AdminAdmins = () => {
     }
   }
 
+  const fetchBranches = async () => {
+    try {
+      const { data } = await adminAPI.getBranches()
+      setBranches(data.branches || [])
+    } catch (error) {
+      setBranches([])
+    }
+  }
+
   const handleInputChange = (e) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value
     })
+  }
+
+  const handleInviteInputChange = (e) => {
+    setInviteData({
+      ...inviteData,
+      [e.target.name]: e.target.value
+    })
+  }
+
+  const handleCreateBranch = async (e) => {
+    e.preventDefault()
+    if (!branchName.trim()) return
+
+    try {
+      await adminAPI.createBranch({ name: branchName.trim() })
+      toast.success('Branch created successfully')
+      setBranchName('')
+      fetchBranches()
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to create branch')
+    }
+  }
+
+  const handleInviteSubmit = async (e) => {
+    e.preventDefault()
+    try {
+      const { data } = await adminAPI.inviteUser(inviteData)
+      if (data?.warning || data?.data?.emailStatus === 'failed') {
+        toast.error(data.warning || 'Invitation created but email not sent. Check SMTP config.')
+      } else {
+        toast.success('Invitation email sent successfully')
+      }
+      setInviteData({ email: '', role: 'branchAdmin', branchName: '', customMessage: '' })
+      fetchBranches()
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to send invitation')
+    }
+  }
+
+  const handleBulkInviteSubmit = async (e) => {
+    e.preventDefault()
+    if (!bulkFile) {
+      toast.error('Please select CSV/Excel file')
+      return
+    }
+    setBulkLoading(true)
+    setBulkSummary(null)
+    try {
+      const formData = new FormData()
+      formData.append('file', bulkFile)
+      if (bulkRole) formData.append('role', bulkRole)
+      if (bulkMessage.trim()) formData.append('customMessage', bulkMessage.trim())
+      const { data } = await adminAPI.inviteUsersBulk(formData)
+      setBulkSummary(data.summary || null)
+      if (data.summary?.emailFailed) {
+        toast.error(`Bulk invite done, but ${data.summary.emailFailed} emails failed`)
+      } else {
+        toast.success(`Bulk invite complete. Sent: ${data.summary?.sent || 0}`)
+      }
+      setBulkFile(null)
+      setBulkRole('')
+      setBulkMessage('')
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Bulk invite failed')
+    } finally {
+      setBulkLoading(false)
+    }
   }
 
   const handleSubmit = async (e) => {
@@ -114,17 +207,19 @@ const AdminAdmins = () => {
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => {
-                setEditingAdmin(null)
-                setFormData({ name: '', email: '', password: '', college: 'COEP' })
-                setShowModal(true)
-              }}
-              className="mt-4 md:mt-0 btn-primary flex items-center space-x-2"
-            >
-              <FaUserPlus />
-              <span>Add Admin</span>
-            </button>
+            {isSuperadmin && (
+              <button
+                onClick={() => {
+                  setEditingAdmin(null)
+                  setFormData({ name: '', email: '', password: '', college: 'COEP' })
+                  setShowModal(true)
+                }}
+                className="mt-4 md:mt-0 btn-primary flex items-center space-x-2"
+              >
+                <FaUserPlus />
+                <span>Add Admin</span>
+              </button>
+            )}
           </div>
         </motion.div>
 
@@ -146,6 +241,113 @@ const AdminAdmins = () => {
                 Only existing admins can create new admin accounts. The first admin 
                 must be created using the command line script.
               </p>
+            </div>
+          </div>
+        </motion.div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.15 }}
+          className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8"
+        >
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
+            <div className="flex items-center space-x-2 mb-4">
+              <FaCodeBranch className="text-primary-600" />
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Create Branch</h3>
+            </div>
+            <form onSubmit={handleCreateBranch} className="space-y-3">
+              <input
+                type="text"
+                value={branchName}
+                onChange={(e) => setBranchName(e.target.value)}
+                placeholder="Branch Name"
+                className="input-field"
+                required
+              />
+              <button type="submit" className="btn-primary w-full">Create Branch</button>
+            </form>
+            <div className="mt-4">
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">Existing Branches</p>
+              <div className="flex flex-wrap gap-2">
+                {branches.map((branch) => (
+                  <span key={branch._id} className="badge badge-info">{branch.name}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Invite Branch Users</h3>
+            <form onSubmit={handleInviteSubmit} className="space-y-3">
+              <input
+                type="email"
+                name="email"
+                value={inviteData.email}
+                onChange={handleInviteInputChange}
+                placeholder="Email"
+                className="input-field"
+                required
+              />
+              <select name="role" value={inviteData.role} onChange={handleInviteInputChange} className="input-field">
+                <option value="branchAdmin">Branch Admin</option>
+                <option value="teacher">Teacher</option>
+                <option value="student">Student</option>
+                <option value="parent">Parent</option>
+              </select>
+              <input
+                type="text"
+                name="branchName"
+                value={inviteData.branchName}
+                onChange={handleInviteInputChange}
+                placeholder="Branch Name"
+                className="input-field"
+                required
+              />
+              <textarea
+                name="customMessage"
+                value={inviteData.customMessage}
+                onChange={handleInviteInputChange}
+                rows="2"
+                placeholder="Optional custom message"
+                className="input-field"
+              />
+              <button type="submit" className="btn-primary w-full">Send Invitation</button>
+            </form>
+
+            <div className="mt-6 pt-6 border-t border-gray-200 dark:border-gray-700">
+              <h4 className="font-semibold text-gray-900 dark:text-white mb-3">Bulk Invite (CSV/Excel)</h4>
+              <form onSubmit={handleBulkInviteSubmit} className="space-y-3">
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  onChange={(e) => setBulkFile(e.target.files?.[0] || null)}
+                  className="input-field"
+                  required
+                />
+                <select value={bulkRole} onChange={(e) => setBulkRole(e.target.value)} className="input-field">
+                  <option value="">Role from file (recommended)</option>
+                  <option value="branchAdmin">All Branch Admin</option>
+                  <option value="teacher">All Teacher</option>
+                  <option value="student">All Student</option>
+                  <option value="parent">All Parent</option>
+                </select>
+                <textarea
+                  value={bulkMessage}
+                  onChange={(e) => setBulkMessage(e.target.value)}
+                  rows="2"
+                  placeholder="Optional custom message for all"
+                  className="input-field"
+                />
+                <button type="submit" disabled={bulkLoading} className="btn-primary w-full">
+                  {bulkLoading ? 'Processing...' : 'Upload & Send Invitations'}
+                </button>
+              </form>
+              {bulkSummary && (
+                <div className="mt-3 text-sm text-gray-700 dark:text-gray-300">
+                  Total: {bulkSummary.total} | Sent: {bulkSummary.sent} | Failed: {bulkSummary.failed}
+                </div>
+              )}
             </div>
           </div>
         </motion.div>
@@ -197,30 +399,32 @@ const AdminAdmins = () => {
                 </div>
               </div>
 
-              <div className="flex justify-end space-x-2 pt-4 border-t border-gray-200 dark:border-gray-700">
-                <button
-                  onClick={() => handleEdit(admin)}
-                  className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
-                  title="Edit Admin"
-                >
-                  <FaEdit />
-                </button>
-                <button
-                  onClick={() => handleDelete(admin._id)}
-                  className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
-                  title="Delete Admin"
-                  disabled={admin._id === JSON.parse(localStorage.getItem('user'))?._id}
-                >
-                  <FaTrash />
-                </button>
-              </div>
+              {isSuperadmin && (
+                <div className="flex justify-end space-x-2 pt-4 border-t border-gray-200 dark:border-gray-700">
+                  <button
+                    onClick={() => handleEdit(admin)}
+                    className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
+                    title="Edit Admin"
+                  >
+                    <FaEdit />
+                  </button>
+                  <button
+                    onClick={() => handleDelete(admin._id)}
+                    className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                    title="Delete Admin"
+                    disabled={admin._id === currentUser?._id}
+                  >
+                    <FaTrash />
+                  </button>
+                </div>
+              )}
             </motion.div>
           ))}
         </motion.div>
       </div>
 
       {/* Create/Edit Admin Modal */}
-      {showModal && (
+      {showModal && isSuperadmin && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}

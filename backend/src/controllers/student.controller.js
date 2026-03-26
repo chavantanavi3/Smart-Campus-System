@@ -3,13 +3,25 @@ const User = require('../models/User');
 const Attendance = require('../models/Attendance');
 const Assignment = require('../models/Assignment');
 const Event = require('../models/Event');
-const { MessOrder } = require('../models/MessMenu');
+const { MessMenu, MessOrder } = require('../models/MessMenu');
 const Payment = require('../models/Payment');
 const SOSAlert = require('../models/SOSAlert');
 const Feedback = require('../models/Feedback');
 const Notice = require('../models/Notice');
 const Poll = require('../models/Poll');
 const crypto = require('crypto');
+const Fee = require('../models/Fee');
+const Razorpay = require('razorpay');
+
+const getRazorpayClient = () => {
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    throw new Error('Razorpay keys not configured');
+  }
+  return new Razorpay({
+    key_id: process.env.RAZORPAY_KEY_ID,
+    key_secret: process.env.RAZORPAY_KEY_SECRET,
+  });
+};
 
 // @desc    Get student dashboard
 // @route   GET /api/student/dashboard
@@ -86,7 +98,8 @@ exports.getDashboard = async (req, res) => {
       // Upcoming events
       Event.find({
         startDate: { $gte: new Date() },
-        isActive: true
+        isActive: true,
+        ...(req.user.college ? { college: req.user.college } : {}),
       })
         .sort('startDate')
         .limit(3),
@@ -103,7 +116,8 @@ exports.getDashboard = async (req, res) => {
           { targetBranches: req.user.branch },
           { targetSemesters: req.user.semester }
         ],
-        isActive: true
+        isActive: true,
+        ...(req.user.college ? { college: req.user.college } : {}),
       })
         .sort('-createdAt')
         .limit(5)
@@ -510,6 +524,7 @@ exports.getEvents = async (req, res) => {
       Event.find({
         startDate: { $gte: new Date() },
         isActive: true,
+        ...(req.user.college ? { college: req.user.college } : {}),
         'participants.student': { $ne: studentId }
       })
         .sort('startDate'),
@@ -517,7 +532,8 @@ exports.getEvents = async (req, res) => {
       // Events student is registered for
       Event.find({
         'participants.student': studentId,
-        isActive: true
+        isActive: true,
+        ...(req.user.college ? { college: req.user.college } : {}),
       })
         .sort('startDate')
     ]);
@@ -599,7 +615,11 @@ exports.registerForEvent = async (req, res) => {
 // @access  Private/Student
 exports.createMessOrder = async (req, res) => {
   try {
-    const { date, mealType, items, totalAmount } = req.body;
+    const { date, mealType, items, paymentMethod } = req.body;
+
+    if (!date) {
+      return res.status(400).json({ message: "date is required" });
+    }
 
     // Check if order already exists for this date and meal type
     const existingOrder = await MessOrder.findOne({
@@ -614,14 +634,89 @@ exports.createMessOrder = async (req, res) => {
       });
     }
 
+    const orderDate = new Date(date);
+    if (Number.isNaN(orderDate.getTime())) {
+      return res.status(400).json({ message: "Invalid date" });
+    }
+
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    if (orderDate < todayStart) {
+      return res.status(400).json({ message: "Cannot place order for past dates" });
+    }
+
+    const dayName = orderDate.toLocaleDateString("en-US", { weekday: "long" });
+    const menu = await MessMenu.findOne({ day: dayName, isActive: true });
+    const cutoffTimes = menu?.cutoffTimes || {
+      breakfast: "08:30",
+      lunch: "12:30",
+      snacks: "16:30",
+      dinner: "20:30",
+    };
+
+    const priceLookup = {
+      breakfast: new Map((menu?.breakfast || []).map((i) => [i.name, i.price])),
+      lunch: new Map((menu?.lunch || []).map((i) => [i.name, i.price])),
+      snacks: new Map((menu?.snacks || []).map((i) => [i.name, i.price])),
+      dinner: new Map((menu?.dinner || []).map((i) => [i.name, i.price])),
+      specialItems: new Map((menu?.specialItems || []).map((i) => [i.name, i.price])),
+    };
+
+    const now = new Date();
+    const isToday =
+      orderDate.getFullYear() === now.getFullYear() &&
+      orderDate.getMonth() === now.getMonth() &&
+      orderDate.getDate() === now.getDate();
+
+    if (isToday) {
+      const blockedMealTypes = new Set();
+      (items || []).forEach((item) => {
+        const mt = item.mealType || mealType;
+        const cutoff = cutoffTimes?.[mt];
+        if (cutoff) {
+          const [hh, mm] = String(cutoff).split(":").map((v) => Number(v));
+          const cutoffDate = new Date(orderDate);
+          cutoffDate.setHours(hh || 0, mm || 0, 0, 0);
+          if (now > cutoffDate) blockedMealTypes.add(mt);
+        }
+      });
+      if (blockedMealTypes.size) {
+        return res.status(400).json({
+          message: `Order time passed for: ${Array.from(blockedMealTypes).join(", ")}`,
+        });
+      }
+    }
+
+    const normalizedItems = (items || []).map((item) => {
+      const mt = item.mealType || mealType || "custom";
+      const fallbackPrice = Number(item.price || 0);
+      const price =
+        priceLookup[mt]?.get(item.name) ??
+        priceLookup.specialItems.get(item.name) ??
+        (Number.isNaN(fallbackPrice) ? 0 : fallbackPrice);
+      return {
+        name: item.name,
+        quantity: Number(item.quantity) || 1,
+        price,
+        mealType: mt,
+      };
+    });
+
+    const totalAmount = normalizedItems.reduce(
+      (sum, item) => sum + (item.price || 0) * (item.quantity || 1),
+      0
+    );
+
     const order = await MessOrder.create({
       student: req.user.id,
-      date: new Date(date),
+      date: orderDate,
       mealType,
-      items,
+      items: normalizedItems,
       totalAmount,
       transactionId: `MESS-${Date.now()}-${req.user.id.substring(0, 6)}`,
-      status: 'confirmed'
+      status: 'confirmed',
+      paymentStatus: 'paid',
+      paymentMethod: paymentMethod || 'cash'
     });
 
     res.status(201).json({
@@ -717,49 +812,198 @@ exports.cancelMessOrder = async (req, res) => {
 // @desc    Make payment
 // @route   POST /api/student/payments
 // @access  Private/Student
-   exports.makePayment = async (req, res) => {
-     try {
-           const { amount, type, description, paymentMethod } = req.body;
-  // Generate unique transaction ID
- const transactionId = `PAY-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+exports.makePayment = async (req, res) => {
+  try {
+    const { amount, type, description, paymentMethod } = req.body;
+    const numericAmount = Number(amount);
 
-// Generate receipt number
-const receiptNumber = `RCP-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    if (!numericAmount || numericAmount <= 0) {
+      return res.status(400).json({ message: "Valid amount is required" });
+    }
 
-const payment = await Payment.create({        
-  student: req.user.id,
-  transactionId,
-  receiptNumber,
-  amount,
-  type,
-  description,
-  paymentMethod,
-  status: 'success', //in production,verify with payment gateway response
-  semester: req.user.semester,
-  academicYear: new Date().getFullYear().toString()
-});   
- // Award points for payment
- req.user.points = (req.user.points || 0) + Math.floor(amount / 100);//1 point for every 100 rupees
- await req.user.save();
+    // Generate unique transaction references.
+    const transactionId = `PAY-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const receiptNumber = `RCP-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+
+    const payment = await Payment.create({
+      student: req.user.id,
+      transactionId,
+      receiptNumber,
+      amount: numericAmount,
+      type,
+      description,
+      paymentMethod,
+      status: "success", // In production this should depend on gateway callback.
+      semester: req.user.semester,
+      academicYear: new Date().getFullYear().toString(),
+      metadata: {
+        source: "student-portal",
+        branch: req.user.branch || null,
+      },
+    });
+
+    // Award points: 1 point for every 100 INR paid.
+    req.user.points = (req.user.points || 0) + Math.floor(numericAmount / 100);
+    await req.user.save();
+
     res.status(201).json({
       success: true,
-      message: 'Payment successful',
+      message: "Payment successful",
       payment: {
-        id: payment._id,
+        _id: payment._id,
         transactionId: payment.transactionId,
         receiptNumber: payment.receiptNumber,
         amount: payment.amount,
         type: payment.type,
         description: payment.description,
-        date: payment.date
-      }
+        paymentMethod: payment.paymentMethod,
+        status: payment.status,
+        paymentDate: payment.paymentDate,
+        semester: payment.semester,
+        academicYear: payment.academicYear,
+      },
     });
-     }   catch (error) {
+  } catch (error) {
     console.error(error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  
-   }
-  };
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Create Razorpay order for payment
+// @route   POST /api/student/payments/create-order
+// @access  Private/Student
+exports.createPaymentOrder = async (req, res) => {
+  try {
+    const { amount, type, description, paymentMethod } = req.body;
+    const numericAmount = Number(amount);
+
+    if (!numericAmount || numericAmount <= 0) {
+      return res.status(400).json({ message: "Valid amount is required" });
+    }
+
+    const razorpay = getRazorpayClient();
+    const receiptNumber = `RCP-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const order = await razorpay.orders.create({
+      amount: Math.round(numericAmount * 100),
+      currency: "INR",
+      receipt: receiptNumber,
+      payment_capture: 1,
+    });
+
+    const transactionId = `PAY-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const payment = await Payment.create({
+      student: req.user.id,
+      transactionId,
+      receiptNumber,
+      amount: numericAmount,
+      type,
+      description,
+      paymentMethod: paymentMethod || "card",
+      status: "pending",
+      semester: req.user.semester,
+      academicYear: new Date().getFullYear().toString(),
+      metadata: {
+        source: "student-portal",
+        branch: req.user.branch || null,
+        razorpayOrderId: order.id,
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      order,
+      paymentId: payment._id,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Verify Razorpay payment
+// @route   POST /api/student/payments/verify
+// @access  Private/Student
+exports.verifyPayment = async (req, res) => {
+  try {
+    const { orderId, paymentId, signature, paymentRecordId } = req.body;
+    if (!orderId || !paymentId || !signature || !paymentRecordId) {
+      return res.status(400).json({ message: "Missing verification details" });
+    }
+
+    const expected = crypto
+      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .update(`${orderId}|${paymentId}`)
+      .digest("hex");
+
+    const payment = await Payment.findOne({ _id: paymentRecordId, student: req.user.id });
+    if (!payment) {
+      return res.status(404).json({ message: "Payment not found" });
+    }
+
+    if (expected !== signature) {
+      payment.status = "failed";
+      payment.metadata = {
+        ...payment.metadata,
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: signature,
+        failureReason: "Signature mismatch",
+      };
+      await payment.save();
+      return res.status(400).json({ message: "Payment verification failed" });
+    }
+
+    if (payment.status !== "success") {
+      payment.status = "success";
+      payment.paymentDate = new Date();
+      payment.transactionId = paymentId;
+      payment.metadata = {
+        ...payment.metadata,
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: signature,
+      };
+      await payment.save();
+
+      req.user.points = (req.user.points || 0) + Math.floor(payment.amount / 100);
+      await req.user.save();
+    }
+
+    res.json({ success: true, payment });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Mark payment as failed/cancelled
+// @route   POST /api/student/payments/failed
+// @access  Private/Student
+exports.markPaymentFailed = async (req, res) => {
+  try {
+    const { paymentRecordId, reason } = req.body;
+    if (!paymentRecordId) {
+      return res.status(400).json({ message: "paymentRecordId is required" });
+    }
+    const payment = await Payment.findOne({ _id: paymentRecordId, student: req.user.id });
+    if (!payment) {
+      return res.status(404).json({ message: "Payment not found" });
+    }
+    if (payment.status === "success") {
+      return res.json({ success: true, payment });
+    }
+    payment.status = "failed";
+    payment.metadata = {
+      ...payment.metadata,
+      failureReason: reason || "Payment cancelled",
+    };
+    await payment.save();
+    res.json({ success: true, payment });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
 
 // @desc Get payment receipt
 // @route GET /api/student/payments/:id/receipt
@@ -775,31 +1019,36 @@ if (!payment) {
 return res.status(404).json({ message: 'Payment not found' });
 }
 
-// Generate receipt data
 const receipt = {
-   receiptNumber: payment.receiptNumber,
-   transactionId: payment.transactionId,
-   date: payment.paymentDate,
-   student: {
-           name: payment.student.name,
-           rollNumber: payment.student.rollNumber,
-           branch: payment.student.branch,
-           semester: payment.student.semester,
-           email: payment.student.email
-},
+  receiptNumber: payment.receiptNumber,
+  transactionId: payment.transactionId,
+  date: payment.paymentDate,
+  issuedAt: payment.createdAt,
+  student: {
+    id: payment.student._id,
+    name: payment.student.name,
+    rollNumber: payment.student.rollNumber,
+    branch: payment.student.branch,
+    semester: payment.student.semester,
+    email: payment.student.email,
+  },
   payment: {
-           amount: payment.amount,
-           type: payment.type,
-           description: payment.description,
-           method: payment.paymentMethod,
-           status: payment.status
-},
- college: {
-           name: 'BSP College of Engineering',
-           address: 'Pune, Maharashtra',
-           gst: '27ABCDE1234F1Z5'
- }
-}; 
+    id: payment._id,
+    amount: payment.amount,
+    type: payment.type,
+    description: payment.description,
+    method: payment.paymentMethod,
+    status: payment.status,
+    semester: payment.semester,
+    academicYear: payment.academicYear,
+  },
+  college: {
+    name: req.user.college || "Smart Campus College",
+    branch: req.user.branch || "N/A",
+    address: "Campus Office",
+    gst: "N/A",
+  },
+};
     res.json({
     success: true,
     receipt
@@ -813,7 +1062,7 @@ res.status(500).json({ message: 'Server error', error: error.message });
 // @desc Get payment history
 // @route GET /api/student/payments
 // @access Private/Student
-  exports.getPaymentHistory = async (req, res) => {
+exports.getPaymentHistory = async (req, res) => {
   try {
     const { status, type, page = 1, limit = 10} = req.query;
     let query = { student: req.user.id };
@@ -866,15 +1115,6 @@ const total = await Payment.countDocuments(query);
    try {
     const { latitude, longitude, address, alertType, description} = req.body;
    
-    // Check for active SOS from same user
-    const activeSOS = await SOSAlert.findOne({
-     user: req.user.id,
-     status: 'active'
-    });
-    if (activeSOS) {
-          return res.status(400).json({message: 'You already have an active SOS alert'
-   });
-  } 
     const sosAlert = await SOSAlert.create({
            user: req.user.id,
            location: {
@@ -1199,6 +1439,89 @@ else {
       user: student
      });
    } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// @desc    Get fees for student
+// @route   GET /api/student/fees
+// @access  Private/Student
+exports.getFees = async (req, res) => {
+  try {
+    const query = {
+      applicableTo: { $in: ['student', 'all'] },
+      ...(req.user.branchId ? { branchId: req.user.branchId } : { branch: req.user.branch }),
+      ...(req.user.collegeId ? { collegeId: req.user.collegeId } : {}),
+    };
+    const fees = await Fee.find(query).sort('-createdAt');
+    return res.json({ success: true, fees });
+  } catch (error) {
+    return res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// @desc    Get mess menu by day
+// @route   GET /api/student/mess-menu/:day
+// @access  Private/Student
+exports.getMessMenu = async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    const day = String(req.params.day || '').trim();
+    const allowedDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+    if (!allowedDays.includes(day)) {
+      return res.status(400).json({ message: 'Invalid day' });
+    }
+
+    const menu = await MessMenu.findOne({ day, isActive: true });
+    const normalizeItems = (items = []) =>
+      (Array.isArray(items) ? items : [])
+        .map((item) => {
+          if (typeof item === "string") {
+            const name = item.trim();
+            return name ? { name, price: 50 } : null;
+          }
+          const name = String(item?.name || item?.title || "").trim();
+          if (!name) return null;
+          const price = Number(item?.price ?? item?.amount ?? 50);
+          return { name, price: Number.isNaN(price) ? 50 : price };
+        })
+        .filter(Boolean);
+
+    return res.json({
+      success: true,
+      menu: menu
+        ? {
+            ...menu.toObject(),
+            breakfast: normalizeItems(menu.breakfast),
+            lunch: normalizeItems(menu.lunch),
+            snacks: normalizeItems(menu.snacks),
+            dinner: normalizeItems(menu.dinner),
+            specialItems: normalizeItems(menu.specialItems),
+            cutoffTimes: menu.cutoffTimes || {
+              breakfast: "08:30",
+              lunch: "12:30",
+              snacks: "16:30",
+              dinner: "20:30",
+            },
+          }
+        : {
+            day,
+            breakfast: [],
+            lunch: [],
+            snacks: [],
+            dinner: [],
+            specialItems: [],
+            cutoffTimes: {
+              breakfast: "08:30",
+              lunch: "12:30",
+              snacks: "16:30",
+              dinner: "20:30",
+            },
+          },
+    });
+  } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }

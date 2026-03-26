@@ -13,7 +13,7 @@ import {
   FaRupeeSign,
   FaImage
 } from 'react-icons/fa'
-import { adminAPI } from '../../services/api'
+import { adminAPI, resolveAssetUrl } from '../../services/api'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 import toast from 'react-hot-toast'
 import { formatDate, formatCurrency } from '../../utils/helpers'
@@ -25,6 +25,8 @@ const AdminEvents = () => {
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingEvent, setEditingEvent] = useState(null)
+  const [isDraggingImage, setIsDraggingImage] = useState(false)
+  const [imageUploading, setImageUploading] = useState(false)
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -61,6 +63,33 @@ const AdminEvents = () => {
       ...formData,
       [name]: type === 'number' ? parseFloat(value) : value
     })
+  }
+
+  const uploadEventImage = async (file) => {
+    if (!file) return
+    
+    // First, show a preview immediately
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      setFormData((prev) => ({ ...prev, image: e.target.result }))
+      toast.success('Image selected for upload')
+    }
+    reader.readAsDataURL(file)
+    
+    // Then upload to server
+    const form = new FormData()
+    form.append('image', file)
+    setImageUploading(true)
+    try {
+      const { data } = await adminAPI.uploadEventImage(form)
+      setFormData((prev) => ({ ...prev, image: data.path || data.url || e.target.result }))
+      toast.success('Image uploaded successfully to server')
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Image upload failed, but preview is available')
+      console.error('Upload error:', error)
+    } finally {
+      setImageUploading(false)
+    }
   }
 
   const handleSubmit = async (e) => {
@@ -202,7 +231,7 @@ const AdminEvents = () => {
               >
                 {event.image ? (
                   <img 
-                    src={event.image} 
+                    src={resolveAssetUrl(event.image)} 
                     alt={event.title}
                     className="w-full h-48 object-cover"
                   />
@@ -445,16 +474,63 @@ const AdminEvents = () => {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    Image URL
+                    Event Image
                   </label>
-                  <input
-                    type="url"
-                    name="image"
-                    value={formData.image}
-                    onChange={handleInputChange}
-                    className="input-field"
-                    placeholder="https://example.com/image.jpg"
-                  />
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setIsDraggingImage(true)
+                    }}
+                    onDragLeave={() => setIsDraggingImage(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setIsDraggingImage(false)
+                      const file = e.dataTransfer.files?.[0]
+                      if (file) {
+                        uploadEventImage(file)
+                      }
+                    }}
+                    className={`rounded-lg border-2 border-dashed p-4 text-center transition-colors ${
+                      isDraggingImage
+                        ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                        : 'border-gray-300 dark:border-gray-600'
+                    }`}
+                  >
+                    <FaImage className="mx-auto mb-2 text-gray-500" />
+                    <p className="text-sm text-gray-600 dark:text-gray-300">
+                      Drag and drop image here or choose from folder
+                    </p>
+                    <label className="mt-3 inline-flex cursor-pointer items-center rounded-lg bg-primary-600 px-3 py-2 text-sm text-white hover:bg-primary-700">
+                      Upload Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => uploadEventImage(e.target.files?.[0])}
+                      />
+                    </label>
+                    {imageUploading && (
+                      <p className="mt-2 text-xs text-primary-600">Uploading...</p>
+                    )}
+                    {formData.image && (
+                      <div className="mt-3">
+                        <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">Image Preview:</p>
+                        <img
+                          src={formData.image.startsWith('data:') ? formData.image : resolveAssetUrl(formData.image)}
+                          alt="Event preview"
+                          className="mx-auto h-28 w-auto rounded-lg border border-gray-200 object-cover"
+                          onError={(e) => {
+                            console.log('Image failed to load:', formData.image);
+                            e.target.style.display = 'none';
+                          }}
+                          onLoad={() => {
+                            console.log('Image loaded successfully:', formData.image);
+                          }}
+                        />
+                        <p className="text-xs text-gray-500 dark:text-gray-500 mt-1 truncate">{formData.image}</p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

@@ -6,6 +6,8 @@ const Notice = require('../models/Notice');
 const Event = require('../models/Event');
 const Feedback = require('../models/Feedback');
 const Payment = require('../models/Payment');
+const SOSAlert = require('../models/SOSAlert');
+const Fee = require('../models/Fee');
 
 // @desc    Get parent dashboard
 // @route   GET /api/parent/dashboard
@@ -124,7 +126,8 @@ exports.getDashboard = async (req, res) => {
     // Get recent notices for parents
     const recentNotices = await Notice.find({
       targetAudience: { $in: ['all', 'parents'] },
-      isActive: true
+      isActive: true,
+      ...(req.user.college ? { college: req.user.college } : {}),
     })
       .sort('-createdAt')
       .limit(5)
@@ -133,7 +136,8 @@ exports.getDashboard = async (req, res) => {
     // Get upcoming events
     const upcomingEvents = await Event.find({
       startDate: { $gte: new Date() },
-      isActive: true
+      isActive: true,
+      ...(req.user.college ? { college: req.user.college } : {}),
     })
       .sort('startDate')
       .limit(3);
@@ -478,6 +482,12 @@ exports.getChildFees = async (req, res) => {
       }
     });
 
+    const feeDefinitions = await Fee.find({
+      applicableTo: { $in: ['student', 'parent', 'all'] },
+      ...(child.branchId ? { branchId: child.branchId } : { branch: child.branch }),
+      ...(child.collegeId ? { collegeId: child.collegeId } : {}),
+    }).sort('-createdAt');
+
     res.json({
       success: true,
       child: {
@@ -486,6 +496,7 @@ exports.getChildFees = async (req, res) => {
         semester: child.semester
       },
       fees: {
+        definitions: feeDefinitions,
         payments,
         summary: {
           totalPaid,
@@ -552,7 +563,8 @@ exports.getNotifications = async (req, res) => {
     // Get recent notices for parents
     const notices = await Notice.find({
       targetAudience: { $in: ['all', 'parents'] },
-      isActive: true
+      isActive: true,
+      ...(req.user.college ? { college: req.user.college } : {}),
     })
       .sort('-createdAt')
       .limit(10)
@@ -569,7 +581,8 @@ exports.getNotifications = async (req, res) => {
     // Get upcoming events
     const events = await Event.find({
       startDate: { $gte: new Date() },
-      isActive: true
+      isActive: true,
+      ...(req.user.college ? { college: req.user.college } : {}),
     })
       .sort('startDate')
       .limit(5)

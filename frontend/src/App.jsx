@@ -1,218 +1,378 @@
-import { Routes, Route, Navigate } from "react-router-dom";
-import { AuthProvider } from "./context/AuthContext";
-import { ThemeProvider } from "./context/ThemeContext";
-import PrivateRoute from "./components/common/PrivateRoute";
-import Layout from "./components/layout/Layout";
+import { Routes, Route, Navigate } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext'
+import { LanguageProvider } from './context/LanguageContext'
+import { useAuth } from './context/AuthContext'
+import PrivateRoute from './components/common/PrivateRoute'
 
-// Public Pages
-import Homepage from "./pages/Homepage";
-import Features from './pages/Features';
-import About from './pages/About';
-import Contact from './pages/Contact';
-import Login from "./pages/auth/Login";
-import Signup from "./pages/auth/Signup";
-import ForgotPassword from "./pages/auth/ForgotPassword";
-import ResetPassword from "./pages/auth/ResetPassword";
-import Profile from "./pages/Profile";
+import Layout from './components/layout/Layout'
+import DashboardLayout from './components/layout/DashboardLayout'
+import BlankLayout from './components/layout/BlankLayout'
 
-// Super Admin Pages
-import SuperAdminDashboard from "./pages/superAdmin/Dashboard";
-import CollegeAdmins from "./pages/superAdmin/CollegeAdmins";
-import AllColleges from "./pages/superAdmin/AllColleges";
+/* Public Pages */
+import Homepage from './pages/Homepage'
+import Features from './pages/Features'
+import About from './pages/About'
+import Contact from './pages/Contact'
+import Profile from './pages/Profile'
 
-// Admin Pages
-import AdminDashboard from "./pages/admin/Dashboard";
-import AdminStudents from "./pages/admin/Students";
-import AdminTeachers from "./pages/admin/Teachers";
-import AdminClasses from "./pages/admin/Classes";
-import AdminNotices from "./pages/admin/Notices";
-import AdminEvents from "./pages/admin/Events";
-import AdminMessMenu from "./pages/admin/MessMenu";
-import AdminSOSAlerts from "./pages/admin/SOSAlerts";
-import AdminPayments from "./pages/admin/Payments";
-import AdminFeedback from "./pages/admin/Feedback";
-import AdminPolls from "./pages/admin/Polls";
-import AdminParents from "./pages/admin/Parents";
+/* Auth Pages */
+import Login from './pages/auth/Login'
+import Signup from './pages/auth/Signup'
+import ForgotPassword from './pages/auth/ForgotPassword'
+import ResetPassword from './pages/auth/ResetPassword'
+import Onboarding from './pages/onboarding/Onboarding'
 
-// Teacher Pages
-import TeacherDashboard from "./pages/teacher/Dashboard";
-import TeacherClasses from "./pages/teacher/Classes";
-import TeacherAttendance from "./pages/teacher/Attendance";
-import TeacherAssignments from "./pages/teacher/Assignments";
-import TeacherLeaveRequest from "./pages/teacher/LeaveRequest";
+/* Admin Pages */
+import AdminDashboard from './pages/admin/Dashboard'
+import AdminStudents from './pages/admin/Students'
+import AdminTeachers from './pages/admin/Teachers'
+import AdminClasses from './pages/admin/Classes'
+import AdminNotices from './pages/admin/Notices'
+import AdminEvents from './pages/admin/Events'
+import BranchMessMenu from './pages/branch/MessMenu'
+import AdminSOSAlerts from './pages/admin/SOSAlerts'
+import AdminPayments from './pages/admin/Payments'
+import AdminFeedback from './pages/admin/Feedback'
+import AdminPolls from './pages/admin/Polls'
+import AdminParents from './pages/admin/Parents'
+import AdminAdmins from './pages/admin/Admins'
 
-// Student Pages
-import StudentDashboard from "./pages/student/Dashboard";
-import StudentAttendance from "./pages/student/Attendance";
-import StudentAssignments from "./pages/student/Assignments";
-import StudentMarks from "./pages/student/Marks";
-import StudentEvents from "./pages/student/Events";
-import StudentMess from "./pages/student/Mess";
-import StudentPayments from "./pages/student/Payments";
-import StudentGamification from "./pages/student/Gamification";
+/* Super Admin Pages */
+import SuperAdminDashboard from './pages/superAdmin/Dashboard'
+import SuperAdminColleges from './pages/superAdmin/Colleges'
+import SuperAdminApprovals from './pages/superAdmin/Approvals'
+import SuperAdminSettings from './pages/superAdmin/Settings'
+import SuperAdminUsers from './pages/superAdmin/Users'
+import SuperAdminAdmins from './pages/superAdmin/Admins'
+import SuperAdminProfile from './pages/superAdmin/Profile'
 
-// Parent Pages
-import ParentDashboard from "./pages/parent/Dashboard";
-import ParentChildAttendance from "./pages/parent/ChildAttendance";
-import ParentChildMarks from "./pages/parent/ChildMarks";
-import ParentChildAssignments from "./pages/parent/ChildAssignments";
-import ParentChildFees from "./pages/parent/ChildFees";
-import ParentFeedback from "./pages/parent/Feedback";
+/* Teacher Pages */
+import TeacherDashboard from './pages/teacher/Dashboard'
+import TeacherClasses from './pages/teacher/Classes'
+import TeacherAttendance from './pages/teacher/Attendance'
+import TeacherAssignments from './pages/teacher/Assignments'
+import TeacherComplaints from './pages/teacher/Complaints'
+
+/* Student Pages */
+import StudentDashboard from './pages/student/Dashboard'
+import StudentAttendance from './pages/student/Attendance'
+import StudentAssignments from './pages/student/Assignments'
+import StudentMarks from './pages/student/Marks'
+import StudentEvents from './pages/student/Events'
+import StudentMess from './pages/student/Mess'
+import StudentPayments from './pages/student/Payments'
+import StudentGamification from './pages/student/Gamification'
+import StudentComplaints from './pages/student/Complaints'
+
+/* Parent Pages */
+import ParentDashboard from './pages/parent/Dashboard'
+import BranchDashboard from './pages/branch/Dashboard'
+import BranchUsers from './pages/branch/Users'
+import BranchClasses from './pages/branch/Classes'
+import BranchAttendance from './pages/branch/Attendance'
+import BranchSubjects from './pages/branch/Subjects'
+import BranchInvitations from './pages/branch/Invitations'
+import BranchComplaints from './pages/branch/Complaints'
+import ParentChildAttendance from './pages/parent/ChildAttendance'
+import ParentChildMarks from './pages/parent/ChildMarks'
+import ParentChildAssignments from './pages/parent/ChildAssignments'
+import ParentChildFees from './pages/parent/ChildFees'
+
+const HomeRoute = () => {
+  return <Homepage />
+}
 
 function App() {
+  console.log("App component is rendering");
   return (
-    <AuthProvider>
-      <ThemeProvider>
+    <LanguageProvider>
+      <AuthProvider>
         <Routes>
-          <Route path="/" element={<Layout />}>
-            {/* Public Routes */}
-            <Route index element={<Homepage />} />
-            <Route path="features" element={<Features />} />
-            <Route path="about" element={<About />} />
-            <Route path="contact" element={<Contact />} />
-            <Route path="login" element={<Login />} />
-            <Route path="signup" element={<Signup />} />
-            <Route path="forgot-password" element={<ForgotPassword />} />
-            <Route path="reset-password/:token" element={<ResetPassword />} />
+          {/* Public Layout */}
+          <Route element={<Layout />}>
+            <Route path="/" element={<HomeRoute />} />
+            <Route path="/features" element={<Features />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/contact" element={<Contact />} />
+          </Route>
 
-            {/* Protected Routes */}
+          {/* Auth Layout */}
+          <Route element={<BlankLayout />}>
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password/:token" element={<ResetPassword />} />
+            <Route path="/onboarding" element={<Onboarding />} />
+          </Route>
+
+          {/* Dashboard Layout */}
+          <Route element={<DashboardLayout />}>
+            {/* Generic Profile Route */}
             <Route
-              path="profile"
+              path="/profile"
               element={
                 <PrivateRoute>
                   <Profile />
                 </PrivateRoute>
               }
             />
-            {/* ===== SUPER ADMIN ROUTES ===== */}
-            {/* Only users with role 'super_admin' can access these */}
-            <Route
-              path="super-admin"
-              element={
-                <PrivateRoute allowedRoles={["super_admin"]}>
-                  <SuperAdminDashboard />
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="super-admin/college-admins"
-              element={
-                <PrivateRoute allowedRoles={["super_admin"]}>
-                  <CollegeAdmins />
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="super-admin/colleges"
-              element={
-                <PrivateRoute allowedRoles={["super_admin"]}>
-                  <AllColleges />
-                </PrivateRoute>
-              }
-            />
 
-            {/* ===== ADMIN ROUTES ===== */}
-            {/* Both 'admin' and 'super_admin' can access admin routes */}
+            {/* Admin Routes */}
             <Route
-              path="admin"
+              path="/admin"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminDashboard />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/students"
+              path="/admin/students"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminStudents />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/teachers"
+              path="/admin/teachers"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminTeachers />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/classes"
+              path="/admin/classes"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminClasses />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/notices"
+              path="/admin/notices"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminNotices />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/events"
+              path="/admin/events"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminEvents />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/mess-menu"
+              path="/admin/sos-alerts"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
-                  <AdminMessMenu />
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="admin/sos-alerts"
-              element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminSOSAlerts />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/payments"
+              path="/admin/payments"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminPayments />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/feedback"
+              path="/admin/feedback"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminFeedback />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/polls"
+              path="/admin/polls"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminPolls />
                 </PrivateRoute>
               }
             />
             <Route
-              path="admin/parents"
+              path="/admin/parents"
               element={
-                <PrivateRoute allowedRoles={["admin", "super_admin"]}>
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
                   <AdminParents />
                 </PrivateRoute>
               }
             />
-
-            {/* ===== TEACHER ROUTES ===== */}
             <Route
-              path="teacher"
+              path="/admin/admins"
+              element={
+                <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+                  <AdminAdmins />
+                </PrivateRoute>
+              }
+            />
+
+            {/* Super Admin Routes */}
+            <Route
+              path="/super-admin"
+              element={
+                <PrivateRoute allowedRoles={["superadmin"]}>
+                  <SuperAdminDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/super-admin/colleges"
+              element={
+                <PrivateRoute allowedRoles={["superadmin"]}>
+                  <SuperAdminColleges />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/super-admin/approvals"
+              element={
+                <PrivateRoute allowedRoles={["superadmin"]}>
+                  <SuperAdminApprovals />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/super-admin/settings"
+              element={
+                <PrivateRoute allowedRoles={["superadmin"]}>
+                  <SuperAdminSettings />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/super-admin/users"
+              element={
+                <PrivateRoute allowedRoles={["superadmin"]}>
+                  <SuperAdminUsers />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/super-admin/admins"
+              element={
+                <PrivateRoute allowedRoles={["superadmin"]}>
+                  <SuperAdminAdmins />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/super-admin/profile"
+              element={
+                <PrivateRoute allowedRoles={["superadmin"]}>
+                  <SuperAdminProfile />
+                </PrivateRoute>
+              }
+            />
+
+            <Route
+              path="/branch/dashboard"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch-admin/dashboard"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/overview"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/teachers"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchUsers role="teacher" />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/students"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchUsers role="student" />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/parents"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchUsers role="parent" />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/classes"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchClasses />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/attendance"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchAttendance />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/subjects"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchSubjects />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/invitations"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchInvitations />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/complaints"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchComplaints />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/branch/mess-menu"
+              element={
+                <PrivateRoute allowedRoles={["branchAdmin"]}>
+                  <BranchMessMenu />
+                </PrivateRoute>
+              }
+            />
+
+            {/* Teacher Routes */}
+            <Route
+              path="/teacher"
               element={
                 <PrivateRoute allowedRoles={["teacher"]}>
                   <TeacherDashboard />
@@ -220,7 +380,15 @@ function App() {
               }
             />
             <Route
-              path="teacher/classes"
+              path="/teacher/dashboard"
+              element={
+                <PrivateRoute allowedRoles={["teacher"]}>
+                  <TeacherDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/teacher/classes"
               element={
                 <PrivateRoute allowedRoles={["teacher"]}>
                   <TeacherClasses />
@@ -228,7 +396,15 @@ function App() {
               }
             />
             <Route
-              path="teacher/attendance"
+              path="/teacher/classes/:classId"
+              element={
+                <PrivateRoute allowedRoles={["teacher"]}>
+                  <TeacherClasses />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/teacher/attendance"
               element={
                 <PrivateRoute allowedRoles={["teacher"]}>
                   <TeacherAttendance />
@@ -236,7 +412,7 @@ function App() {
               }
             />
             <Route
-              path="teacher/assignments"
+              path="/teacher/assignments"
               element={
                 <PrivateRoute allowedRoles={["teacher"]}>
                   <TeacherAssignments />
@@ -244,17 +420,17 @@ function App() {
               }
             />
             <Route
-              path="teacher/leave"
+              path="/teacher/complaints"
               element={
                 <PrivateRoute allowedRoles={["teacher"]}>
-                  <TeacherLeaveRequest />
+                  <TeacherComplaints />
                 </PrivateRoute>
               }
             />
 
-            {/* ===== STUDENT ROUTES ===== */}
+            {/* Student Routes */}
             <Route
-              path="student"
+              path="/student"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentDashboard />
@@ -262,7 +438,15 @@ function App() {
               }
             />
             <Route
-              path="student/attendance"
+              path="/student/dashboard"
+              element={
+                <PrivateRoute allowedRoles={["student"]}>
+                  <StudentDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/student/attendance"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentAttendance />
@@ -270,7 +454,7 @@ function App() {
               }
             />
             <Route
-              path="student/assignments"
+              path="/student/assignments"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentAssignments />
@@ -278,7 +462,7 @@ function App() {
               }
             />
             <Route
-              path="student/marks"
+              path="/student/marks"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentMarks />
@@ -286,7 +470,7 @@ function App() {
               }
             />
             <Route
-              path="student/events"
+              path="/student/events"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentEvents />
@@ -294,7 +478,7 @@ function App() {
               }
             />
             <Route
-              path="student/mess"
+              path="/student/mess"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentMess />
@@ -302,7 +486,7 @@ function App() {
               }
             />
             <Route
-              path="student/payments"
+              path="/student/payments"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentPayments />
@@ -310,17 +494,25 @@ function App() {
               }
             />
             <Route
-              path="student/gamification"
+              path="/student/gamification"
               element={
                 <PrivateRoute allowedRoles={["student"]}>
                   <StudentGamification />
                 </PrivateRoute>
               }
             />
-
-            {/* ===== PARENT ROUTES ===== */}
             <Route
-              path="parent"
+              path="/student/complaints"
+              element={
+                <PrivateRoute allowedRoles={["student"]}>
+                  <StudentComplaints />
+                </PrivateRoute>
+              }
+            />
+
+            {/* Parent Routes */}
+            <Route
+              path="/parent"
               element={
                 <PrivateRoute allowedRoles={["parent"]}>
                   <ParentDashboard />
@@ -328,7 +520,15 @@ function App() {
               }
             />
             <Route
-              path="parent/attendance/:childId"
+              path="/parent/dashboard"
+              element={
+                <PrivateRoute allowedRoles={["parent"]}>
+                  <ParentDashboard />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/parent/attendance/:childId"
               element={
                 <PrivateRoute allowedRoles={["parent"]}>
                   <ParentChildAttendance />
@@ -336,7 +536,7 @@ function App() {
               }
             />
             <Route
-              path="parent/marks/:childId"
+              path="/parent/marks/:childId"
               element={
                 <PrivateRoute allowedRoles={["parent"]}>
                   <ParentChildMarks />
@@ -344,7 +544,7 @@ function App() {
               }
             />
             <Route
-              path="parent/assignments/:childId"
+              path="/parent/assignments/:childId"
               element={
                 <PrivateRoute allowedRoles={["parent"]}>
                   <ParentChildAssignments />
@@ -352,28 +552,22 @@ function App() {
               }
             />
             <Route
-              path="parent/fees/:childId"
+              path="/parent/fees/:childId"
               element={
                 <PrivateRoute allowedRoles={["parent"]}>
                   <ParentChildFees />
                 </PrivateRoute>
               }
             />
-            <Route
-              path="parent/feedback"
-              element={
-                <PrivateRoute allowedRoles={["parent"]}>
-                  <ParentFeedback />
-                </PrivateRoute>
-              }
-            />
 
-            {/* Fallback */}
-            <Route path="*" element={<Navigate to="/" />} />
           </Route>
-        </Routes>
-      </ThemeProvider>
-    </AuthProvider>
+
+        {/* 404 */}
+        <Route path="*" element={<Navigate to="/" />} />
+
+      </Routes>
+      </AuthProvider>
+    </LanguageProvider>
   );
 }
 

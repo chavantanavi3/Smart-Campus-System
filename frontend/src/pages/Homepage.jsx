@@ -1,29 +1,30 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { useTheme } from '../context/ThemeContext';
-import { 
-    FaUserTie, 
-    FaCalendarCheck, 
-    FaBook, 
-    FaMoneyBillWave,
-    FaUserGraduate,
-    FaShieldAlt,
-    FaArrowRight,
-    FaChevronLeft,
-    FaChevronRight,
-    FaCheckCircle,
-    FaStar,
-    FaCrown,
-    FaRocket,
-    FaGem,
-    FaClock,
-    FaUsers,
-    FaMobile,
-    FaCloud,
-    FaHeadset,
-    FaUniversity
-} from 'react-icons/fa';
-import toast from 'react-hot-toast';
+import { useState, useEffect } from 'react'
+import { motion } from 'framer-motion'
+import { useTheme } from '../context/ThemeContext'
+import {
+  FaUserTie,
+  FaCalendarCheck,
+  FaBook,
+  FaMoneyBillWave,
+  FaUserGraduate,
+  FaShieldAlt,
+  FaArrowRight,
+  FaChevronLeft,
+  FaChevronRight,
+  FaCheckCircle,
+  FaStar,
+  FaCrown,
+  FaRocket,
+  FaGem,
+  FaClock,
+  FaUsers,
+  FaMobile,
+  FaCloud,
+  FaHeadset,
+  FaUniversity
+} from 'react-icons/fa'
+import toast from 'react-hot-toast'
+import { commonAPI } from '../services/api'
 
 // College images for slider
 const collegeImages = [
@@ -139,15 +140,16 @@ const subscriptionPlans = [
 ];
 
 const Homepage = () => {
-    const { theme } = useTheme();
-    const [currentSlide, setCurrentSlide] = useState(0);
-    const [selectedPlan, setSelectedPlan] = useState('standard');
-    const [showJoinForm, setShowJoinForm] = useState(false);
-    const [formData, setFormData] = useState({
-        name: '',
-        email: '',
-        collegeName: '',
-        subscriptionType: 'standard'
+  const themeContext = useTheme()
+  const { theme } = themeContext || { theme: 'light' }
+  const [currentSlide, setCurrentSlide] = useState(0)
+  const [selectedPlan, setSelectedPlan] = useState('standard')
+  const [showJoinForm, setShowJoinForm] = useState(false)
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    collegeName: '',
+    subscriptionType: 'standard'
     });
     const [submitting, setSubmitting] = useState(false);
 
@@ -178,21 +180,13 @@ const Homepage = () => {
         setSubmitting(true);
 
         try {
-            const response = await fetch('http://localhost:5000/api/public/demo-request', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    name: formData.name,
-                    email: formData.email,
-                    collegeName: formData.collegeName,
-                    collegeSize: formData.subscriptionType,
-                    interestedModules: ['all']
-                })
+            const { data } = await commonAPI.submitDemoRequest({
+                name: formData.name,
+                email: formData.email,
+                collegeName: formData.collegeName,
+                collegeSize: formData.subscriptionType,
+                interestedModules: ['all']
             });
-
-            const data = await response.json();
 
             if (data.success) {
                 toast.success('Request submitted! Super Admin will review.');
@@ -207,7 +201,7 @@ const Homepage = () => {
                 toast.error(data.message || 'Failed to submit request');
             }
         } catch (error) {
-            toast.error('Something went wrong. Please try again.');
+            toast.error(error.response?.data?.message || 'Something went wrong. Please try again.');
         } finally {
             setSubmitting(false);
         }
@@ -217,7 +211,7 @@ const Homepage = () => {
         <div className="min-h-screen">
             <main>
                 {/* Hero Section */}
-                <section className="relative h-[500px] md:h-[600px] overflow-hidden pt-16">
+                <section className="relative h-[500px] md:h-[600px] overflow-hidden">
                     <div className="absolute inset-0">
                         {collegeImages.map((img, index) => (
                             <div

@@ -17,14 +17,13 @@ import { adminAPI } from "../../services/api";
 import LoadingSpinner from "../../components/common/LoadingSpinner";
 import toast from "react-hot-toast";
 import { branches } from "../../data/branches";
-import { colleges } from "../../data/colleges";
-import { formatDate } from "../../utils/helpers";
 
 const AdminStudents = () => {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
+  const [classes, setClasses] = useState([]);
   const [filters, setFilters] = useState({
     branch: "",
     semester: "",
@@ -34,8 +33,8 @@ const AdminStudents = () => {
     name: "",
     email: "",
     password: "",
-    college: "COEP",
     branch: "",
+    classId: "",
     semester: "",
     rollNumber: "",
     phone: "",
@@ -45,6 +44,10 @@ const AdminStudents = () => {
   useEffect(() => {
     fetchStudents();
   }, [filters]);
+
+  useEffect(() => {
+    fetchClasses();
+  }, []);
 
   const fetchStudents = async () => {
     setLoading(true);
@@ -58,6 +61,20 @@ const AdminStudents = () => {
     }
   };
 
+  const fetchClasses = async () => {
+    try {
+      const { data } = await adminAPI.getClasses({ limit: 500 });
+      setClasses(data.classes || []);
+    } catch {
+      setClasses([]);
+    }
+  };
+
+  const branchOptions = Array.from(new Set(classes.map((cls) => cls.branch))).sort();
+  const classOptions = classes.filter((cls) =>
+    formData.branch ? cls.branch === formData.branch : true
+  );
+
   const handleFilterChange = (e) => {
     setFilters({
       ...filters,
@@ -66,9 +83,30 @@ const AdminStudents = () => {
   };
 
   const handleInputChange = (e) => {
+    const { name, value } = e.target;
+
+    if (name === "branch") {
+      setFormData({
+        ...formData,
+        branch: value,
+        classId: "",
+      });
+      return;
+    }
+
+    if (name === "classId") {
+      const selected = classes.find((cls) => cls._id === value);
+      setFormData({
+        ...formData,
+        classId: value,
+        semester: selected?.semester ? String(selected.semester) : formData.semester,
+      });
+      return;
+    }
+
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value,
+      [name]: value,
     });
   };
 
@@ -88,8 +126,8 @@ const AdminStudents = () => {
         name: "",
         email: "",
         password: "",
-        college: "COEP",
         branch: "",
+        classId: "",
         semester: "",
         rollNumber: "",
         phone: "",
@@ -107,8 +145,8 @@ const AdminStudents = () => {
       name: student.name,
       email: student.email,
       password: "",
-      college: student.college,
       branch: student.branch,
+      classId: student.classId?._id || "",
       semester: student.semester,
       rollNumber: student.rollNumber,
       phone: student.phone || "",
@@ -120,11 +158,15 @@ const AdminStudents = () => {
   const handleDelete = async (id) => {
     if (window.confirm("Are you sure you want to delete this student?")) {
       try {
-        await adminAPI.deleteStudent(id);
+        console.log("Attempting to delete student with ID:", id);
+        const response = await adminAPI.deleteStudent(id);
+        console.log("Delete response:", response);
         toast.success("Student deleted successfully");
         fetchStudents();
       } catch (error) {
-        toast.error("Failed to delete student");
+        console.error("Delete error:", error);
+        console.error("Error response:", error.response);
+        toast.error(error.response?.data?.message || "Failed to delete student");
       }
     }
   };
@@ -136,8 +178,8 @@ const AdminStudents = () => {
         "Email",
         "Roll Number",
         "Branch",
+        "Class",
         "Semester",
-        "College",
         "Phone",
       ],
       ...students.map((s) => [
@@ -145,8 +187,8 @@ const AdminStudents = () => {
         s.email,
         s.rollNumber,
         s.branch,
+        s.classId?.name || "",
         s.semester,
-        s.college,
         s.phone,
       ]),
     ]
@@ -195,8 +237,8 @@ const AdminStudents = () => {
                     name: "",
                     email: "",
                     password: "",
-                    college: "COEP",
                     branch: "",
+                    classId: "",
                     semester: "",
                     rollNumber: "",
                     phone: "",
@@ -289,8 +331,8 @@ const AdminStudents = () => {
                     <th className="table-header">Student</th>
                     <th className="table-header">Roll No</th>
                     <th className="table-header">Branch</th>
+                    <th className="table-header">Class</th>
                     <th className="table-header">Semester</th>
-                    <th className="table-header">College</th>
                     <th className="table-header">Contact</th>
                     <th className="table-header">Actions</th>
                   </tr>
@@ -324,8 +366,8 @@ const AdminStudents = () => {
                       </td>
                       <td className="table-cell">{student.rollNumber}</td>
                       <td className="table-cell">{student.branch}</td>
+                      <td className="table-cell">{student.classId?.name || "N/A"}</td>
                       <td className="table-cell">Sem {student.semester}</td>
-                      <td className="table-cell">{student.college}</td>
                       <td className="table-cell">
                         <div className="flex space-x-2">
                           <a
@@ -447,25 +489,6 @@ const AdminStudents = () => {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    College *
-                  </label>
-                  <select
-                    name="college"
-                    value={formData.college}
-                    onChange={handleInputChange}
-                    className="input-field"
-                    required
-                  >
-                    {colleges.map((college) => (
-                      <option key={college.value} value={college.value}>
-                        {college.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Branch *
                   </label>
                   <select
@@ -476,9 +499,30 @@ const AdminStudents = () => {
                     required
                   >
                     <option value="">Select Branch</option>
-                    {branches.map((branch) => (
-                      <option key={branch.value} value={branch.value}>
-                        {branch.label}
+                    {branchOptions.map((branch) => (
+                      <option key={branch} value={branch}>
+                        {branch}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Class *
+                  </label>
+                  <select
+                    name="classId"
+                    value={formData.classId}
+                    onChange={handleInputChange}
+                    className="input-field"
+                    required
+                  >
+                    <option value="">Select Class</option>
+                    {classOptions.map((cls) => (
+                      <option key={cls._id} value={cls._id}>
+                        {cls.name} (Sem {cls.semester}
+                        {cls.section ? ` - ${cls.section}` : ""})
                       </option>
                     ))}
                   </select>

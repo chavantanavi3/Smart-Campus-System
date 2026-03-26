@@ -7,35 +7,90 @@ const { MessMenu, MessOrder } = require("../models/MessMenu");
 const Attendance = require("../models/Attendance");
 const Payment = require("../models/Payment");
 const SOSAlert = require("../models/SOSAlert");
+const Fee = require("../models/Fee");
 const Feedback = require("../models/Feedback");
 const Poll = require("../models/Poll");
 const Assignment = require("../models/Assignment");
+const Branch = require("../models/Branch");
+const College = require("../models/College");
+const { generateActivationToken } = require("../utils/token");
+const { sendInvitationEmail } = require("../utils/email");
 const mongoose = require("mongoose");
+const path = require("path");
+
+let XLSX = null;
+try {
+  XLSX = require("xlsx");
+} catch (error) {
+  XLSX = null;
+}
+
+const getCollegeScope = (user) => {
+  if (!user || user.role === "superadmin") return {};
+  if (user.collegeId && user.college) {
+    return { $or: [{ collegeId: user.collegeId }, { college: user.college }] };
+  }
+  if (user.collegeId) return { collegeId: user.collegeId };
+  if (user.college) return { college: user.college };
+  return {};
+};
+
+const getAdminManagedCollege = (req) => {
+  if (req.user.role === "superadmin") {
+    return {
+      college: req.body.college || req.user.college || "COEP",
+      collegeId: req.body.collegeId || req.user.collegeId || undefined,
+    };
+  }
+
+  return {
+    college: req.user.college || "COEP",
+    collegeId: req.user.collegeId || undefined,
+  };
+};
 
 // @desc    Get admin dashboard stats
 // @route   GET /api/admin/dashboard
 // @access  Private/Admin
 exports.getDashboardStats = async (req, res) => {
   try {
+    const collegeUserFilter = getCollegeScope(req.user);
+    const collegeContentFilter = getCollegeScope(req.user);
+    const collegeBranchFilter = {};
+
+    if (req.user.role !== "superadmin") {
+      if (req.user.collegeId) {
+        collegeBranchFilter.collegeId = req.user.collegeId;
+      }
+    }
+
     const [
       totalStudents,
       totalTeachers,
       totalParents,
+      totalBranches,
       totalClasses,
       totalNotices,
       activeSOS,
       pendingPayments,
+      pendingInvitations,
       pendingFeedbacks,
       activePolls,
       todayAttendance,
     ] = await Promise.all([
-      User.countDocuments({ role: "student", isActive: true }),
-      User.countDocuments({ role: "teacher", isActive: true }),
-      User.countDocuments({ role: "parent", isActive: true }),
+      User.countDocuments({ role: "student", isActive: true, ...collegeUserFilter }),
+      User.countDocuments({ role: "teacher", isActive: true, ...collegeUserFilter }),
+      User.countDocuments({ role: "parent", isActive: true, ...collegeUserFilter }),
+      Branch.countDocuments({ isActive: true, ...collegeBranchFilter }),
       Class.countDocuments({ isActive: true }),
-      Notice.countDocuments({ isActive: true }),
+      Notice.countDocuments({ isActive: true, ...collegeContentFilter }),
       SOSAlert.countDocuments({ status: "active" }),
       Payment.countDocuments({ status: "pending" }),
+      User.countDocuments({
+        status: "pendingActivation",
+        role: { $in: ["branchAdmin", "teacher", "student", "parent"] },
+        ...collegeUserFilter,
+      }),
       Feedback.countDocuments({ status: "pending" }),
       Poll.countDocuments({
         isActive: true,
@@ -68,8 +123,14 @@ exports.getDashboardStats = async (req, res) => {
 
     // Get recent activities
     const recentActivities = await Promise.all([
-      Notice.find().sort("-createdAt").limit(5).populate("createdBy", "name"),
-      Event.find().sort("-createdAt").limit(5).populate("createdBy", "name"),
+      Notice.find({ isActive: true, ...collegeContentFilter })
+        .sort("-createdAt")
+        .limit(5)
+        .populate("createdBy", "name"),
+      Event.find({ isActive: true, ...collegeContentFilter })
+        .sort("-createdAt")
+        .limit(5)
+        .populate("createdBy", "name"),
       SOSAlert.find().sort("-createdAt").limit(5).populate("user", "name"),
       Feedback.find().sort("-createdAt").limit(5).populate("user", "name"),
     ]);
@@ -79,10 +140,13 @@ exports.getDashboardStats = async (req, res) => {
       stats: {
         totalStudents,
         totalTeachers,
+        totalParents,
+        totalBranches,
         totalClasses,
         totalNotices,
         activeSOS,
         pendingPayments,
+        pendingInvitations,
         pendingFeedbacks,
         activePolls,
         attendancePercentage: Math.round(attendancePercentage * 10) / 10,
@@ -97,6 +161,21 @@ exports.getDashboardStats = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Get fees for admin (college scoped)
+// @route   GET /api/admin/fees
+// @access  Private/Admin
+exports.getFees = async (req, res) => {
+  try {
+    const query = {
+      ...(req.user.collegeId ? { collegeId: req.user.collegeId } : { college: req.user.college }),
+    };
+    const fees = await Fee.find(query).sort("-createdAt");
+    return res.json({ success: true, fees });
+  } catch (error) {
+    return res.status(500).json({ message: "Server error", error: error.message });
   }
 };
 
@@ -115,16 +194,18 @@ exports.getStudents = async (req, res) => {
       sortOrder = "asc",
     } = req.query;
 
-    let query = { role: "student" };
+    const collegeScope = getCollegeScope(req.user);
+    let query = { role: "student", isActive: true, ...collegeScope };
 
     if (branch) query.branch = branch;
     if (semester) query.semester = parseInt(semester);
     if (search) {
-      query.$or = [
+      const searchClause = [
         { name: { $regex: search, $options: "i" } },
         { email: { $regex: search, $options: "i" } },
         { rollNumber: { $regex: search, $options: "i" } },
       ];
+      query = { ...query, $and: [{ $or: searchClause }] };
     }
 
     const sortOptions = {};
@@ -132,6 +213,7 @@ exports.getStudents = async (req, res) => {
 
     const students = await User.find(query)
       .select("-password")
+      .populate("classId", "name semester section branch")
       .sort(sortOptions)
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
@@ -162,13 +244,28 @@ exports.createStudent = async (req, res) => {
       name,
       email,
       password,
-      college,
       branch,
+      classId,
       semester,
       rollNumber,
       phone,
       address,
     } = req.body;
+
+    if (!branch || !classId) {
+      return res.status(400).json({ message: "Branch and class are required" });
+    }
+
+    const selectedClass = await Class.findById(classId).select("branch semester");
+    if (!selectedClass) {
+      return res.status(400).json({ message: "Selected class not found" });
+    }
+
+    if (selectedClass.branch !== branch) {
+      return res.status(400).json({ message: "Branch and class do not match" });
+    }
+
+    const managedCollege = getAdminManagedCollege(req);
 
     const userExists = await User.findOne({
       $or: [{ email }, { rollNumber }],
@@ -188,13 +285,19 @@ exports.createStudent = async (req, res) => {
       email,
       password: password || "student@123",
       role: "student",
-      college: college || "COEP",
+      college: managedCollege.college,
+      collegeId: managedCollege.collegeId,
       branch,
-      semester,
+      classId: selectedClass._id,
+      semester: Number(semester) || selectedClass.semester,
       rollNumber,
       phone,
       address,
       createdBy: req.user._id,
+    });
+
+    await Class.findByIdAndUpdate(selectedClass._id, {
+      $addToSet: { students: student._id },
     });
 
     res.status(201).json({
@@ -221,12 +324,41 @@ exports.createStudent = async (req, res) => {
 exports.updateStudent = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const updates = { ...req.body };
 
     // Remove sensitive fields
     delete updates.password;
     delete updates.role;
     delete updates._id;
+    delete updates.college;
+    delete updates.collegeId;
+
+    const existingStudent = await User.findOne({
+      _id: id,
+      role: "student",
+      ...getCollegeScope(req.user),
+    });
+
+    if (!existingStudent) {
+      return res.status(404).json({ message: "Student not found" });
+    }
+
+    if (updates.classId || updates.branch) {
+      const targetClassId = updates.classId || existingStudent.classId;
+      const targetBranch = updates.branch || existingStudent.branch;
+
+      const targetClass = await Class.findById(targetClassId).select("branch semester");
+      if (!targetClass) {
+        return res.status(400).json({ message: "Selected class not found" });
+      }
+      if (targetClass.branch !== targetBranch) {
+        return res.status(400).json({ message: "Branch and class do not match" });
+      }
+
+      updates.semester = targetClass.semester;
+      updates.classId = targetClass._id;
+      updates.branch = targetClass.branch;
+    }
 
     const student = await User.findByIdAndUpdate(id, updates, {
       new: true,
@@ -235,6 +367,11 @@ exports.updateStudent = async (req, res) => {
 
     if (!student) {
       return res.status(404).json({ message: "Student not found" });
+    }
+
+    if (updates.classId && existingStudent.classId?.toString() !== updates.classId.toString()) {
+      await Class.findByIdAndUpdate(existingStudent.classId, { $pull: { students: student._id } });
+      await Class.findByIdAndUpdate(updates.classId, { $addToSet: { students: student._id } });
     }
 
     res.json({
@@ -248,19 +385,41 @@ exports.updateStudent = async (req, res) => {
   }
 };
 
-// @desc    Delete student (soft delete)
 // @route   DELETE /api/admin/students/:id
 // @access  Private/Admin
 exports.deleteStudent = async (req, res) => {
   try {
+    console.log("Delete student request - ID:", req.params.id);
+    console.log("Delete student request - User:", req.user);
+    console.log("Delete student request - College scope:", getCollegeScope(req.user));
+    
+    const studentDoc = await User.findOne({
+      _id: req.params.id,
+      role: "student",
+      ...getCollegeScope(req.user),
+    }).select("_id classId");
+
+    console.log("Found student document:", studentDoc);
+
+    if (!studentDoc) {
+      console.log("Student not found");
+      return res.status(404).json({ message: "Student not found" });
+    }
+
     const student = await User.findByIdAndUpdate(
       req.params.id,
       { isActive: false },
       { new: true },
     );
 
+    console.log("Updated student:", student);
+
     if (!student) {
       return res.status(404).json({ message: "Student not found" });
+    }
+
+    if (studentDoc.classId) {
+      await Class.findByIdAndUpdate(studentDoc.classId, { $pull: { students: studentDoc._id } });
     }
 
     res.json({
@@ -268,7 +427,7 @@ exports.deleteStudent = async (req, res) => {
       message: "Student deactivated successfully",
     });
   } catch (error) {
-    console.error(error);
+    console.error("Delete student error:", error);
     res.status(500).json({ message: "Server error", error: error.message });
   }
 };
@@ -279,18 +438,21 @@ exports.deleteStudent = async (req, res) => {
 exports.getTeachers = async (req, res) => {
   try {
     const { search, page = 1, limit = 10 } = req.query;
-    let query = { role: "teacher", isActive: true };
+    const collegeScope = getCollegeScope(req.user);
+    let query = { role: "teacher", isActive: true, ...collegeScope };
 
     if (search) {
-      query.$or = [
+      const searchClause = [
         { name: { $regex: search, $options: "i" } },
         { email: { $regex: search, $options: "i" } },
         { employeeId: { $regex: search, $options: "i" } },
       ];
+      query = { ...query, $and: [{ $or: searchClause }] };
     }
 
     const teachers = await User.find(query)
       .select("-password")
+      .populate("classId", "name semester section branch")
       .sort("name")
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
@@ -322,13 +484,29 @@ exports.createTeacher = async (req, res) => {
       email,
       password,
       employeeId,
-      college,
+      branch,
+      classId,
       qualification,
       experience,
       specialization,
       phone,
       address,
     } = req.body;
+
+    if (!branch || !classId) {
+      return res.status(400).json({ message: "Branch and class are required" });
+    }
+
+    const selectedClass = await Class.findById(classId).select("branch");
+    if (!selectedClass) {
+      return res.status(400).json({ message: "Selected class not found" });
+    }
+
+    if (selectedClass.branch !== branch) {
+      return res.status(400).json({ message: "Branch and class do not match" });
+    }
+
+    const managedCollege = getAdminManagedCollege(req);
 
     const userExists = await User.findOne({
       $or: [{ email }, { employeeId }],
@@ -348,7 +526,10 @@ exports.createTeacher = async (req, res) => {
       email,
       password: password || "teacher@123",
       role: "teacher",
-      college: college || "COEP",
+      college: managedCollege.college,
+      collegeId: managedCollege.collegeId,
+      branch: selectedClass.branch,
+      classId: selectedClass._id,
       employeeId,
       qualification,
       experience: experience ? Number(experience) : undefined,
@@ -379,10 +560,36 @@ exports.createTeacher = async (req, res) => {
 // @access  Private/Admin
 exports.updateTeacher = async (req, res) => {
   try {
-    const updates = req.body;
+    const updates = { ...req.body };
     delete updates.password;
     delete updates.role;
     delete updates._id;
+    delete updates.college;
+    delete updates.collegeId;
+
+    const existingTeacher = await User.findOne({
+      _id: req.params.id,
+      role: "teacher",
+      ...getCollegeScope(req.user),
+    });
+    if (!existingTeacher) {
+      return res.status(404).json({ message: "Teacher not found" });
+    }
+
+    if (updates.classId || updates.branch) {
+      const targetClassId = updates.classId || existingTeacher.classId;
+      const targetBranch = updates.branch || existingTeacher.branch;
+
+      const targetClass = await Class.findById(targetClassId).select("branch");
+      if (!targetClass) {
+        return res.status(400).json({ message: "Selected class not found" });
+      }
+      if (targetClass.branch !== targetBranch) {
+        return res.status(400).json({ message: "Branch and class do not match" });
+      }
+      updates.classId = targetClass._id;
+      updates.branch = targetClass.branch;
+    }
 
     const teacher = await User.findByIdAndUpdate(req.params.id, updates, {
       new: true,
@@ -409,6 +616,15 @@ exports.updateTeacher = async (req, res) => {
 // @access  Private/Admin
 exports.deleteTeacher = async (req, res) => {
   try {
+    const teacherDoc = await User.findOne({
+      _id: req.params.id,
+      role: "teacher",
+      ...getCollegeScope(req.user),
+    });
+    if (!teacherDoc) {
+      return res.status(404).json({ message: "Teacher not found" });
+    }
+
     const teacher = await User.findByIdAndUpdate(
       req.params.id,
       { isActive: false },
@@ -432,13 +648,15 @@ exports.deleteTeacher = async (req, res) => {
 exports.getParents = async (req, res) => {
   try {
     const { search, page = 1, limit = 10 } = req.query;
-    let query = { role: "parent", isActive: true };
+    const collegeScope = getCollegeScope(req.user);
+    let query = { role: "parent", isActive: true, ...collegeScope };
 
     if (search) {
-      query.$or = [
+      const searchClause = [
         { name: { $regex: search, $options: "i" } },
         { email: { $regex: search, $options: "i" } },
       ];
+      query = { ...query, $and: [{ $or: searchClause }] };
     }
 
     const parents = await User.find(query)
@@ -470,7 +688,8 @@ exports.getParents = async (req, res) => {
 // @access  Private/Admin
 exports.createParent = async (req, res) => {
   try {
-    const { name, email, password, college, childId } = req.body;
+    const { name, email, password, childId } = req.body;
+    const managedCollege = getAdminManagedCollege(req);
 
     const userExists = await User.findOne({ email });
     if (userExists) {
@@ -482,7 +701,8 @@ exports.createParent = async (req, res) => {
       email,
       password: password || "parent@123",
       role: "parent",
-      college: college || "COEP",
+      college: managedCollege.college,
+      collegeId: managedCollege.collegeId,
       parentId: childId || undefined,
       createdBy: req.user._id,
     });
@@ -680,6 +900,13 @@ exports.assignTeacherToClass = async (req, res) => {
 // @access  Private/Admin
 exports.getMessMenu = async (req, res) => {
   try {
+    res.set("Cache-Control", "no-store");
+    const day = req.params.day;
+    if (day) {
+      const single = await MessMenu.findOne({ day, isActive: true }).populate("updatedBy", "name");
+      return res.json({ success: true, menu: single || null });
+    }
+
     const menu = await MessMenu.find({ isActive: true })
       .sort({
         day: {
@@ -717,13 +944,36 @@ exports.updateMessMenu = async (req, res) => {
     const { day } = req.params;
     const menuData = req.body;
 
+    const normalizeItems = (items = []) =>
+      (Array.isArray(items) ? items : [])
+        .map((item) => {
+          if (typeof item === "string") {
+            const name = item.trim();
+            return name ? { name, price: 50 } : null;
+          }
+          const name = String(item?.name || item?.title || "").trim();
+          if (!name) return null;
+          const price = Number(item?.price ?? item?.amount ?? 50);
+          return { name, price: Number.isNaN(price) ? 50 : price };
+        })
+        .filter(Boolean);
+
     let menu = await MessMenu.findOne({ day });
+
+    const payload = {
+      breakfast: normalizeItems(menuData.breakfast),
+      lunch: normalizeItems(menuData.lunch),
+      snacks: normalizeItems(menuData.snacks),
+      dinner: normalizeItems(menuData.dinner),
+      specialItems: normalizeItems(menuData.specialItems),
+      cutoffTimes: menuData.cutoffTimes || undefined,
+    };
 
     if (menu) {
       menu = await MessMenu.findByIdAndUpdate(
         menu._id,
         {
-          ...menuData,
+          ...payload,
           updatedBy: req.user.id,
           isActive: menuData.isActive !== undefined ? menuData.isActive : true,
         },
@@ -732,7 +982,7 @@ exports.updateMessMenu = async (req, res) => {
     } else {
       menu = await MessMenu.create({
         day,
-        ...menuData,
+        ...payload,
         updatedBy: req.user.id,
       });
     }
@@ -1104,6 +1354,10 @@ exports.deletePoll = async (req, res) => {
 // @access  Private/Admin
 exports.createAdmin = async (req, res) => {
   try {
+    if (req.user.role !== "superadmin") {
+      return res.status(403).json({ success: false, message: "Only superadmin can create admin accounts" });
+    }
+
     const { name, email, password, college } = req.body;
 
     // Check if user already exists
@@ -1171,6 +1425,10 @@ exports.getAdmins = async (req, res) => {
 // @access  Private/Admin
 exports.updateAdmin = async (req, res) => {
   try {
+    if (req.user.role !== "superadmin") {
+      return res.status(403).json({ success: false, message: "Only superadmin can update admin accounts" });
+    }
+
     const { name, college, isActive } = req.body;
 
     const admin = await User.findByIdAndUpdate(
@@ -1199,6 +1457,10 @@ exports.updateAdmin = async (req, res) => {
 // @access  Private/Admin
 exports.deleteAdmin = async (req, res) => {
   try {
+    if (req.user.role !== "superadmin") {
+      return res.status(403).json({ success: false, message: "Only superadmin can delete admin accounts" });
+    }
+
     // Prevent deleting yourself
     if (req.params.id === req.user.id) {
       return res
@@ -1231,8 +1493,7 @@ exports.deleteAdmin = async (req, res) => {
 // @access  Private/Admin
 exports.getNotices = async (req, res) => {
   try {
-    const query = { isActive: true };
-    if (req.user.role !== "super_admin") query.college = req.user.college;
+    const query = { isActive: true, ...getCollegeScope(req.user) };
 
     const notices = await Notice.find(query)
       .sort("-createdAt")
@@ -1250,9 +1511,16 @@ exports.getNotices = async (req, res) => {
 // @access  Private/Admin
 exports.createNotice = async (req, res) => {
   try {
+    const managedCollege = getAdminManagedCollege(req);
+    const targetAudience = Array.isArray(req.body.targetAudience)
+      ? req.body.targetAudience.filter((a) => a !== "admin")
+      : ["all"];
+
     const notice = await Notice.create({
       ...req.body,
-      college: req.user.college,
+      targetAudience: targetAudience.length ? targetAudience : ["all"],
+      college: managedCollege.college,
+      collegeId: managedCollege.collegeId,
       createdBy: req.user._id,
     });
 
@@ -1265,13 +1533,69 @@ exports.createNotice = async (req, res) => {
   }
 };
 
+// @desc    Update notice
+// @route   PUT /api/admin/notices/:id
+// @access  Private/Admin
+exports.updateNotice = async (req, res) => {
+  try {
+    const targetAudience = Array.isArray(req.body.targetAudience)
+      ? req.body.targetAudience.filter((a) => a !== "admin")
+      : undefined;
+
+    const updates = { ...req.body };
+    if (targetAudience) {
+      updates.targetAudience = targetAudience.length ? targetAudience : ["all"];
+    }
+
+    delete updates.college;
+    delete updates.collegeId;
+    delete updates.createdBy;
+
+    const notice = await Notice.findOneAndUpdate(
+      { _id: req.params.id, ...getCollegeScope(req.user) },
+      updates,
+      { new: true, runValidators: true },
+    );
+
+    if (!notice) {
+      return res.status(404).json({ success: false, message: "Notice not found" });
+    }
+
+    res.json({ success: true, message: "Notice updated successfully", notice });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Delete notice (soft delete)
+// @route   DELETE /api/admin/notices/:id
+// @access  Private/Admin
+exports.deleteNotice = async (req, res) => {
+  try {
+    const notice = await Notice.findOneAndUpdate(
+      { _id: req.params.id, ...getCollegeScope(req.user) },
+      { isActive: false },
+      { new: true },
+    );
+
+    if (!notice) {
+      return res.status(404).json({ success: false, message: "Notice not found" });
+    }
+
+    res.json({ success: true, message: "Notice deleted successfully" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
 // @desc    Get events
 // @route   GET /api/admin/events
 // @access  Private/Admin
 exports.getEvents = async (req, res) => {
   try {
-    const query = {};
-    if (req.user.role !== "super_admin") query.college = req.user.college;
+    const query = { isActive: true, ...getCollegeScope(req.user) };
 
     const events = await Event.find(query)
       .sort("-startDate")
@@ -1289,9 +1613,12 @@ exports.getEvents = async (req, res) => {
 // @access  Private/Admin
 exports.createEvent = async (req, res) => {
   try {
+    const managedCollege = getAdminManagedCollege(req);
+
     const event = await Event.create({
       ...req.body,
-      college: req.user.college,
+      college: managedCollege.college,
+      collegeId: managedCollege.collegeId,
       createdBy: req.user._id,
     });
 
@@ -1301,5 +1628,487 @@ exports.createEvent = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Update event
+// @route   PUT /api/admin/events/:id
+// @access  Private/Admin
+exports.updateEvent = async (req, res) => {
+  try {
+    const updates = { ...req.body };
+    delete updates.college;
+    delete updates.collegeId;
+    delete updates.createdBy;
+
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, ...getCollegeScope(req.user) },
+      updates,
+      { new: true, runValidators: true },
+    );
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: "Event not found" });
+    }
+
+    res.json({ success: true, message: "Event updated successfully", event });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Delete event (soft delete)
+// @route   DELETE /api/admin/events/:id
+// @access  Private/Admin
+exports.deleteEvent = async (req, res) => {
+  try {
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, ...getCollegeScope(req.user) },
+      { isActive: false },
+      { new: true },
+    );
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: "Event not found" });
+    }
+
+    res.json({ success: true, message: "Event deleted successfully" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Upload event image
+// @route   POST /api/admin/events/upload-image
+// @access  Private/Admin
+exports.uploadEventImage = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Image file is required" });
+    }
+
+    const host = req.get("host");
+    const protocol = req.protocol || "http";
+    const relativePath = `/uploads/${req.file.filename}`;
+    const imageUrl = `${protocol}://${host}${relativePath}`;
+
+    res.status(201).json({
+      success: true,
+      message: "Image uploaded successfully",
+      url: imageUrl,
+      path: relativePath,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+// @desc    Delete class (soft delete)
+// @route   DELETE /api/admin/classes/:id
+// @access  Private/Admin
+exports.deleteClass = async (req, res) => {
+  try {
+    const classDoc = await Class.findByIdAndUpdate(
+      req.params.id,
+      { isActive: false },
+      { new: true },
+    );
+
+    if (!classDoc) {
+      return res.status(404).json({ message: "Class not found" });
+    }
+
+    await User.updateMany({ classId: classDoc._id }, { $unset: { classId: 1 } });
+
+    res.json({
+      success: true,
+      message: "Class deleted successfully",
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+const INVITABLE_ROLES = ["branchAdmin", "teacher", "student", "parent"];
+
+const normalizeRole = (value) => {
+  if (!value) return "";
+  const role = String(value).trim();
+  return INVITABLE_ROLES.includes(role) ? role : "";
+};
+
+const normalizeHeaders = (obj) => {
+  const out = {};
+  Object.keys(obj || {}).forEach((k) => {
+    out[k.toLowerCase().replace(/[^a-z0-9]/g, "")] = obj[k];
+  });
+  return out;
+};
+
+const parseCsvBuffer = (buffer) => {
+  const text = buffer.toString("utf8").replace(/^\uFEFF/, "");
+  const lines = text.split(/\r?\n/).filter((line) => line.trim());
+  if (!lines.length) return [];
+  const headers = lines[0].split(",").map((h) => h.trim());
+  return lines.slice(1).map((line) => {
+    const cols = line.split(",").map((c) => c.trim());
+    const row = {};
+    headers.forEach((h, i) => {
+      row[h] = cols[i] ?? "";
+    });
+    return row;
+  });
+};
+
+const resolveCollegeContext = async ({ user, collegeId, collegeName }) => {
+  if (user.role !== "superadmin") {
+    let resolvedCollegeId = user.collegeId || null;
+    if (!resolvedCollegeId && user.college) {
+      let collegeDoc = await College.findOne({ name: user.college }).select("_id name");
+      if (!collegeDoc) {
+        // Backward compatibility: older users may not have a mapped college document.
+        collegeDoc = await College.create({
+          name: user.college,
+          createdBy: user._id,
+        });
+      }
+      resolvedCollegeId = collegeDoc?._id || null;
+    }
+
+    return {
+      collegeId: resolvedCollegeId,
+      collegeName: user.college || collegeName || "Unknown College",
+    };
+  }
+
+  if (!collegeId) {
+    throw new Error("collegeId is required");
+  }
+
+  const collegeDoc = await College.findById(collegeId).select("name");
+  if (!collegeDoc) {
+    throw new Error("College not found");
+  }
+
+  return {
+    collegeId: collegeDoc._id,
+    collegeName: collegeDoc.name,
+  };
+};
+
+// @desc    Create branch in current admin college
+// @route   POST /api/admin/branches
+// @access  Private/Admin
+exports.createBranch = async (req, res) => {
+  try {
+    const { name, collegeId } = req.body;
+    if (!name) {
+      return res.status(400).json({ success: false, message: "Branch name is required" });
+    }
+
+    const context = await resolveCollegeContext({
+      user: req.user,
+      collegeId,
+      collegeName: req.user.college,
+    });
+
+    if (!context.collegeId) {
+      return res.status(400).json({
+        success: false,
+        message: "Admin must be linked with a collegeId before creating branches",
+      });
+    }
+
+    const branch = await Branch.findOneAndUpdate(
+      { collegeId: context.collegeId, name: name.trim() },
+      {
+        $setOnInsert: {
+          name: name.trim(),
+          collegeId: context.collegeId,
+          createdBy: req.user._id,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Branch ready",
+      branch,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message || "Server error" });
+  }
+};
+
+// @desc    List branches for current admin college
+// @route   GET /api/admin/branches
+// @access  Private/Admin
+exports.getBranches = async (req, res) => {
+  try {
+    const context = await resolveCollegeContext({
+      user: req.user,
+      collegeId: req.query.collegeId,
+      collegeName: req.user.college,
+    });
+
+    if (!context.collegeId) {
+      return res.json({ success: true, branches: [] });
+    }
+
+    const branches = await Branch.find({ collegeId: context.collegeId, isActive: true }).sort("name");
+    return res.json({ success: true, branches });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || "Server error" });
+  }
+};
+
+// @desc    Invite branch users (BranchAdmin/Teacher/Student/Parent)
+// @route   POST /api/admin/invite-user
+// @access  Private/Admin
+exports.inviteBranchUser = async (req, res) => {
+  try {
+    const { email, collegeName, collegeId, branchName, customMessage } = req.body;
+    const role = normalizeRole(req.body.role);
+
+    if (!email || !role || !branchName) {
+      return res.status(400).json({
+        success: false,
+        message: "email, role and branchName are required",
+      });
+    }
+
+    if (!role) {
+      return res.status(400).json({ success: false, message: "Invalid role for invitation" });
+    }
+
+    const context = await resolveCollegeContext({
+      user: req.user,
+      collegeId,
+      collegeName: collegeName || req.user.college,
+    });
+
+    if (!context.collegeId) {
+      return res.status(400).json({
+        success: false,
+        message: "Admin must be linked with a collegeId before sending invitations",
+      });
+    }
+
+    const branch = await Branch.findOneAndUpdate(
+      { collegeId: context.collegeId, name: branchName.trim() },
+      {
+        $setOnInsert: {
+          name: branchName.trim(),
+          collegeId: context.collegeId,
+          createdBy: req.user._id,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    const token = generateActivationToken();
+    const normalizedEmail = email.toLowerCase().trim();
+
+    let invitedUser = await User.findOne({ email: normalizedEmail }).select("+activationToken");
+    if (invitedUser && invitedUser.status === "active") {
+      return res.status(400).json({
+        success: false,
+        message: "A user with this email already has an active account",
+      });
+    }
+
+    const invitationData = {
+      name: invitedUser?.name || normalizedEmail.split("@")[0],
+      email: normalizedEmail,
+      role,
+      collegeId: context.collegeId,
+      college: context.collegeName || req.user.college || "COEP",
+      branchId: branch._id,
+      branch: branch.name,
+      isActive: false,
+      status: "pendingActivation",
+      activationToken: token.hashedToken,
+      activationExpires: token.expiresAt,
+      createdBy: req.user._id,
+    };
+
+    if (invitedUser) {
+      Object.assign(invitedUser, invitationData);
+      await invitedUser.save({ validateBeforeSave: false });
+    } else {
+      invitedUser = await User.create(invitationData);
+    }
+
+    const frontendBase = process.env.FRONTEND_URL || "http://localhost:5173";
+    const onboardingUrl = `${frontendBase}/onboarding?token=${token.rawToken}`;
+
+    let emailStatus = "sent";
+    let warning = null;
+    try {
+      await sendInvitationEmail({
+        email: invitedUser.email,
+        role,
+        collegeName: context.collegeName || invitedUser.college,
+        branchName: branch.name,
+        onboardingUrl,
+        customMessage: customMessage ? String(customMessage).trim() : "",
+      });
+    } catch (emailError) {
+      emailStatus = "failed";
+      warning = "Invitation created but email sending failed. Check SMTP config.";
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Invitation sent successfully",
+      warning,
+      data: {
+        email: invitedUser.email,
+        role: invitedUser.role,
+        collegeId: invitedUser.collegeId,
+        branchId: invitedUser.branchId,
+        status: invitedUser.status,
+        emailStatus,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || "Server error" });
+  }
+};
+
+// @desc    Bulk invite branch users via CSV/Excel
+// @route   POST /api/admin/invite-users-bulk
+// @access  Private/Admin
+exports.inviteBranchUsersBulk = async (req, res) => {
+  try {
+    const { collegeName, collegeId, customMessage } = req.body;
+    let rows = [];
+
+    if (req.file?.buffer) {
+      const ext = path.extname(req.file.originalname || "").toLowerCase();
+      if (ext === ".csv") {
+        rows = parseCsvBuffer(req.file.buffer);
+      } else {
+        if (!XLSX) {
+          return res.status(400).json({
+            success: false,
+            message: "Excel upload requires xlsx package. Install with: npm i xlsx",
+          });
+        }
+        const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+        const firstSheet = workbook.SheetNames[0];
+        rows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { defval: "" });
+      }
+    } else if (Array.isArray(req.body.rows)) {
+      rows = req.body.rows;
+    } else if (typeof req.body.rows === "string") {
+      rows = JSON.parse(req.body.rows);
+    } else {
+      return res.status(400).json({ success: false, message: "CSV/Excel file or rows array is required" });
+    }
+
+    if (!rows.length) {
+      return res.status(400).json({ success: false, message: "No rows found in upload" });
+    }
+
+    const results = await Promise.all(
+      rows.map(async (rawRow, index) => {
+        try {
+          const row = normalizeHeaders(rawRow);
+          const email = String(row.email || "").toLowerCase().trim();
+          const role = normalizeRole(row.role || req.body.role);
+          const rowBranchName = String(row.branchname || row.branch || req.body.branchName || "").trim();
+          if (!email || !role || !rowBranchName) {
+            throw new Error("email, role and branchName are required");
+          }
+
+          const context = await resolveCollegeContext({
+            user: req.user,
+            collegeId,
+            collegeName: collegeName || req.user.college,
+          });
+
+          if (!context.collegeId) {
+            throw new Error("Admin must be linked with a collegeId before sending invitations");
+          }
+
+          const branch = await Branch.findOneAndUpdate(
+            { collegeId: context.collegeId, name: rowBranchName },
+            {
+              $setOnInsert: {
+                name: rowBranchName,
+                collegeId: context.collegeId,
+                createdBy: req.user._id,
+              },
+            },
+            { upsert: true, new: true },
+          );
+
+          const token = generateActivationToken();
+          let invitedUser = await User.findOne({ email }).select("+activationToken");
+          if (invitedUser && invitedUser.status === "active") {
+            throw new Error("User already active with this email");
+          }
+
+          const invitationData = {
+            name: invitedUser?.name || String(row.fullname || row.name || email.split("@")[0]),
+            email,
+            role,
+            collegeId: context.collegeId,
+            college: context.collegeName || req.user.college || "COEP",
+            branchId: branch._id,
+            branch: branch.name,
+            isActive: false,
+            status: "pendingActivation",
+            activationToken: token.hashedToken,
+            activationExpires: token.expiresAt,
+            createdBy: req.user._id,
+          };
+
+          if (invitedUser) {
+            Object.assign(invitedUser, invitationData);
+            await invitedUser.save({ validateBeforeSave: false });
+          } else {
+            invitedUser = await User.create(invitationData);
+          }
+
+          const frontendBase = process.env.FRONTEND_URL || "http://localhost:5173";
+          const onboardingUrl = `${frontendBase}/onboarding?token=${token.rawToken}`;
+          let emailStatus = "sent";
+          try {
+            await sendInvitationEmail({
+              email: invitedUser.email,
+              role,
+              collegeName: context.collegeName || invitedUser.college,
+              branchName: branch.name,
+              onboardingUrl,
+              customMessage: customMessage ? String(customMessage).trim() : "",
+            });
+          } catch (emailError) {
+            emailStatus = "email_failed";
+          }
+
+          return { index: index + 1, email, role, status: emailStatus };
+        } catch (error) {
+          return { index: index + 1, status: "failed", error: error.message };
+        }
+      }),
+    );
+
+    const summary = {
+      total: results.length,
+      sent: results.filter((r) => r.status === "sent" || r.status === "email_failed").length,
+      emailFailed: results.filter((r) => r.status === "email_failed").length,
+      failed: results.filter((r) => r.status === "failed").length,
+    };
+
+    return res.status(201).json({ success: true, summary, results });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || "Server error" });
   }
 };

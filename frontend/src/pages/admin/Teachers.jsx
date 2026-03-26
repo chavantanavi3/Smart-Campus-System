@@ -17,14 +17,13 @@ import {
 import { adminAPI } from '../../services/api'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 import toast from 'react-hot-toast'
-import { colleges } from '../../data/colleges'
-import { formatDate } from '../../utils/helpers'
 
 const AdminTeachers = () => {
   const [teachers, setTeachers] = useState([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingTeacher, setEditingTeacher] = useState(null)
+  const [classes, setClasses] = useState([])
   const [filters, setFilters] = useState({
     search: '',
     department: ''
@@ -33,8 +32,9 @@ const AdminTeachers = () => {
     name: '',
     email: '',
     password: '',
-    college: 'COEP',
     employeeId: '',
+    branch: '',
+    classId: '',
     qualification: '',
     experience: '',
     specialization: '',
@@ -45,6 +45,10 @@ const AdminTeachers = () => {
   useEffect(() => {
     fetchTeachers()
   }, [filters])
+
+  useEffect(() => {
+    fetchClasses()
+  }, [])
 
   const fetchTeachers = async () => {
     setLoading(true)
@@ -58,6 +62,20 @@ const AdminTeachers = () => {
     }
   }
 
+  const fetchClasses = async () => {
+    try {
+      const { data } = await adminAPI.getClasses({ limit: 500 })
+      setClasses(data.classes || [])
+    } catch {
+      setClasses([])
+    }
+  }
+
+  const branchOptions = Array.from(new Set(classes.map((cls) => cls.branch))).sort()
+  const classOptions = classes.filter((cls) =>
+    formData.branch ? cls.branch === formData.branch : true
+  )
+
   const handleFilterChange = (e) => {
     setFilters({
       ...filters,
@@ -66,9 +84,18 @@ const AdminTeachers = () => {
   }
 
   const handleInputChange = (e) => {
+    const { name, value } = e.target
+    if (name === 'branch') {
+      setFormData({
+        ...formData,
+        branch: value,
+        classId: ''
+      })
+      return
+    }
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value
+      [name]: value
     })
   }
 
@@ -88,8 +115,9 @@ const AdminTeachers = () => {
         name: '',
         email: '',
         password: '',
-        college: 'COEP',
         employeeId: '',
+        branch: '',
+        classId: '',
         qualification: '',
         experience: '',
         specialization: '',
@@ -108,8 +136,9 @@ const AdminTeachers = () => {
       name: teacher.name,
       email: teacher.email,
       password: '',
-      college: teacher.college,
       employeeId: teacher.employeeId,
+      branch: teacher.branch || '',
+      classId: teacher.classId || '',
       qualification: teacher.qualification || '',
       experience: teacher.experience || '',
       specialization: teacher.specialization || '',
@@ -133,8 +162,8 @@ const AdminTeachers = () => {
 
   const handleExport = () => {
     const csv = [
-      ['Name', 'Email', 'Employee ID', 'Qualification', 'Experience', 'Specialization', 'College', 'Phone'],
-      ...teachers.map(t => [t.name, t.email, t.employeeId, t.qualification, t.experience, t.specialization, t.college, t.phone])
+      ['Name', 'Email', 'Employee ID', 'Qualification', 'Experience', 'Specialization', 'Branch', 'Class', 'Phone'],
+      ...teachers.map(t => [t.name, t.email, t.employeeId, t.qualification, t.experience, t.specialization, t.branch || '', t.classId?.name || '', t.phone])
     ].map(row => row.join(',')).join('\n')
 
     const blob = new Blob([csv], { type: 'text/csv' })
@@ -177,8 +206,9 @@ const AdminTeachers = () => {
                     name: '',
                     email: '',
                     password: '',
-                    college: 'COEP',
                     employeeId: '',
+                    branch: '',
+                    classId: '',
                     qualification: '',
                     experience: '',
                     specialization: '',
@@ -260,7 +290,8 @@ const AdminTeachers = () => {
                     <th className="table-header">Qualification</th>
                     <th className="table-header">Experience</th>
                     <th className="table-header">Specialization</th>
-                    <th className="table-header">College</th>
+                    <th className="table-header">Branch</th>
+                    <th className="table-header">Class</th>
                     <th className="table-header">Contact</th>
                     <th className="table-header">Actions</th>
                   </tr>
@@ -287,7 +318,8 @@ const AdminTeachers = () => {
                       <td className="table-cell">{teacher.qualification || 'N/A'}</td>
                       <td className="table-cell">{teacher.experience ? `${teacher.experience} years` : 'N/A'}</td>
                       <td className="table-cell">{teacher.specialization || 'N/A'}</td>
-                      <td className="table-cell">{teacher.college}</td>
+                      <td className="table-cell">{teacher.branch || 'N/A'}</td>
+                      <td className="table-cell">{teacher.classId?.name || 'N/A'}</td>
                       <td className="table-cell">
                         <div className="flex space-x-2">
                           <a href={`mailto:${teacher.email}`} className="text-primary-600 hover:text-primary-700">
@@ -416,18 +448,39 @@ const AdminTeachers = () => {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    College *
+                    Branch *
                   </label>
                   <select
-                    name="college"
-                    value={formData.college}
+                    name="branch"
+                    value={formData.branch}
                     onChange={handleInputChange}
                     className="input-field"
                     required
                   >
-                    {colleges.map(college => (
-                      <option key={college.value} value={college.value}>
-                        {college.label}
+                    <option value="">Select branch</option>
+                    {branchOptions.map((branch) => (
+                      <option key={branch} value={branch}>
+                        {branch}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Class *
+                  </label>
+                  <select
+                    name="classId"
+                    value={formData.classId}
+                    onChange={handleInputChange}
+                    className="input-field"
+                    required
+                  >
+                    <option value="">Select class</option>
+                    {classOptions.map((cls) => (
+                      <option key={cls._id} value={cls._id}>
+                        {cls.name} (Sem {cls.semester}{cls.section ? ` - ${cls.section}` : ''})
                       </option>
                     ))}
                   </select>

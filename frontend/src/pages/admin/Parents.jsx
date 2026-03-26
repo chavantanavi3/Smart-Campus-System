@@ -11,7 +11,6 @@ import {
 import { adminAPI } from "../../services/api";
 import LoadingSpinner from "../../components/common/LoadingSpinner";
 import toast from "react-hot-toast";
-import { colleges } from "../../data/colleges";
 
 const AdminParents = () => {
   const [parents, setParents] = useState([]);
@@ -24,7 +23,6 @@ const AdminParents = () => {
     name: "",
     email: "",
     password: "",
-    college: "COEP",
     childId: "",
   });
 
@@ -57,7 +55,6 @@ const AdminParents = () => {
       name: "",
       email: "",
       password: "",
-      college: "COEP",
       childId: "",
     });
     setEditingParent(null);
@@ -91,7 +88,6 @@ const AdminParents = () => {
       name: parent.name,
       email: parent.email,
       password: "",
-      college: parent.college,
       childId: parent.parentId?._id || parent.parentId || "",
     });
     setShowModal(true);
@@ -339,26 +335,6 @@ const AdminParents = () => {
                     editingParent ? "Leave blank to keep current" : "parent@123"
                   }
                 />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  College *
-                </label>
-                <select
-                  name="college"
-                  value={formData.college}
-                  onChange={handleInputChange}
-                  required
-                  className="input-field w-full"
-                >
-                  <option value="">-- Select College --</option>
-                  {(colleges || []).map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               <div>

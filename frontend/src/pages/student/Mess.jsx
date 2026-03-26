@@ -12,6 +12,7 @@ import {
   FaHistory,
   FaCheckCircle,
   FaTimesCircle,
+  FaTimes,
   FaClock
 } from 'react-icons/fa'
 import { studentAPI } from '../../services/api'
@@ -28,7 +29,8 @@ const StudentMess = () => {
     breakfast: [],
     lunch: [],
     snacks: [],
-    dinner: []
+    dinner: [],
+    specialItems: []
   })
   const [showCart, setShowCart] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
@@ -40,13 +42,23 @@ const StudentMess = () => {
     fetchData()
   }, [])
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (showCart) setShowCart(false)
+        if (showHistory) setShowHistory(false)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [showCart, showHistory])
+
   const fetchData = async () => {
     try {
-      const [menuData, ordersData] = await Promise.all([
+      await Promise.all([
         fetchMenu(),
-        studentAPI.getMessOrders()
+        studentAPI.getMessOrders().then(res => setOrders(res.data.orders || []))
       ])
-      setOrders(ordersData.data.orders || [])
     } catch (error) {
       toast.error('Failed to fetch mess data')
     } finally {
@@ -64,7 +76,8 @@ const StudentMess = () => {
           lunch: [],
           snacks: [],
           dinner: [],
-          specialItems: []
+          specialItems: [],
+          cutoffTimes: {}
         }
       } catch (error) {
         console.error(`Failed to fetch menu for ${day}:`, error)
@@ -74,30 +87,60 @@ const StudentMess = () => {
   }
 
   const addToCart = (mealType, item) => {
-    setCart(prev => ({
-      ...prev,
-      [mealType]: [...prev[mealType], item]
-    }))
-    toast.success(`Added ${item} to cart`)
+    setCart(prev => {
+      const current = prev[mealType] || []
+      const idx = current.findIndex(entry => entry.name === item.name)
+      if (idx >= 0) {
+        const updated = current.map((entry, i) =>
+          i === idx ? { ...entry, quantity: entry.quantity + 1 } : entry
+        )
+        return { ...prev, [mealType]: updated }
+      }
+      return { ...prev, [mealType]: [...current, { ...item, quantity: 1 }] }
+    })
+    toast.success(`Added ${item.name} to cart`)
   }
 
   const removeFromCart = (mealType, index) => {
-    setCart(prev => ({
-      ...prev,
-      [mealType]: prev[mealType].filter((_, i) => i !== index)
-    }))
+    setCart(prev => {
+      const current = prev[mealType] || []
+      const item = current[index]
+      if (!item) return prev
+      if (item.quantity > 1) {
+        const updated = current.map((entry, i) =>
+          i === index ? { ...entry, quantity: entry.quantity - 1 } : entry
+        )
+        return { ...prev, [mealType]: updated }
+      }
+      return { ...prev, [mealType]: current.filter((_, i) => i !== index) }
+    })
   }
 
   const getCartTotal = () => {
     let total = 0
     Object.values(cart).forEach(items => {
-      total += items.length * 50 // Assume each item costs ₹50
+      items.forEach(item => {
+        total += (Number(item.price) || 0) * (Number(item.quantity) || 1)
+      })
     })
     return total
   }
 
   const getCartItemCount = () => {
-    return Object.values(cart).reduce((acc, items) => acc + items.length, 0)
+    return Object.values(cart).reduce((acc, items) => (
+      acc + items.reduce((sum, item) => sum + (item.quantity || 1), 0)
+    ), 0)
+  }
+
+  const getNextDateForDay = (dayName) => {
+    const today = new Date()
+    const dayIndex = days.indexOf(dayName)
+    if (dayIndex < 0) return today
+    const result = new Date(today)
+    const diff = (dayIndex - today.getDay() + 7) % 7
+    result.setDate(today.getDate() + diff)
+    result.setHours(0, 0, 0, 0)
+    return result
   }
 
   const handlePlaceOrder = async () => {
@@ -105,9 +148,10 @@ const StudentMess = () => {
     Object.entries(cart).forEach(([mealType, mealItems]) => {
       mealItems.forEach(item => {
         items.push({
-          name: item,
-          quantity: 1,
-          price: 50
+          name: item.name,
+          quantity: item.quantity || 1,
+          price: item.price || 0,
+          mealType
         })
       })
     })
@@ -120,17 +164,18 @@ const StudentMess = () => {
     setOrderLoading(true)
     try {
       await studentAPI.createMessOrder({
-        date: new Date(),
+        date: getNextDateForDay(selectedDay),
         mealType: 'custom',
         items,
-        totalAmount: getCartTotal()
+        totalAmount: getCartTotal(),
+        paymentMethod: 'cash'
       })
       toast.success('Order placed successfully!')
-      setCart({ breakfast: [], lunch: [], snacks: [], dinner: [] })
+      setCart({ breakfast: [], lunch: [], snacks: [], dinner: [], specialItems: [] })
       setShowCart(false)
       fetchData()
     } catch (error) {
-      toast.error('Failed to place order')
+      toast.error(error?.response?.data?.message || 'Failed to place order')
     } finally {
       setOrderLoading(false)
     }
@@ -145,11 +190,14 @@ const StudentMess = () => {
     }
   }
 
-  const MealSection = ({ title, icon: Icon, mealType, items }) => (
+  const MealSection = ({ title, icon: Icon, mealType, items, cutoff }) => (
     <div className="mb-6">
       <div className="flex items-center space-x-2 mb-3">
         <Icon className="text-primary-600" />
         <h3 className="font-semibold text-gray-900 dark:text-white">{title}</h3>
+        {cutoff && (
+          <span className="text-xs text-gray-500 dark:text-gray-400">Cutoff: {cutoff}</span>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-2">
         {items.map((item, index) => (
@@ -157,11 +205,13 @@ const StudentMess = () => {
             key={index}
             className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-700 rounded-lg"
           >
-            <span className="text-sm text-gray-700 dark:text-gray-300">{item}</span>
+            <div className="text-sm text-gray-700 dark:text-gray-300">
+              <div>{item.name}</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400">{formatCurrency(item.price || 0)}</div>
+            </div>
             <button
               onClick={() => addToCart(mealType, item)}
               className="p-1 text-primary-600 hover:bg-primary-100 dark:hover:bg-primary-900/20 rounded transition-colors"
-              disabled={cart[mealType].includes(item)}
             >
               <FaPlus size={12} />
             </button>
@@ -254,12 +304,36 @@ const StudentMess = () => {
 
           <div className="grid md:grid-cols-2 gap-8">
             <div>
-              <MealSection title="Breakfast" icon={FaCoffee} mealType="breakfast" items={menu[selectedDay]?.breakfast || []} />
-              <MealSection title="Lunch" icon={FaSun} mealType="lunch" items={menu[selectedDay]?.lunch || []} />
+              <MealSection
+                title="Breakfast"
+                icon={FaCoffee}
+                mealType="breakfast"
+                items={menu[selectedDay]?.breakfast || []}
+                cutoff={menu[selectedDay]?.cutoffTimes?.breakfast}
+              />
+              <MealSection
+                title="Lunch"
+                icon={FaSun}
+                mealType="lunch"
+                items={menu[selectedDay]?.lunch || []}
+                cutoff={menu[selectedDay]?.cutoffTimes?.lunch}
+              />
             </div>
             <div>
-              <MealSection title="Snacks" icon={FaCookieBite} mealType="snacks" items={menu[selectedDay]?.snacks || []} />
-              <MealSection title="Dinner" icon={FaMoon} mealType="dinner" items={menu[selectedDay]?.dinner || []} />
+              <MealSection
+                title="Snacks"
+                icon={FaCookieBite}
+                mealType="snacks"
+                items={menu[selectedDay]?.snacks || []}
+                cutoff={menu[selectedDay]?.cutoffTimes?.snacks}
+              />
+              <MealSection
+                title="Dinner"
+                icon={FaMoon}
+                mealType="dinner"
+                items={menu[selectedDay]?.dinner || []}
+                cutoff={menu[selectedDay]?.cutoffTimes?.dinner}
+              />
             </div>
           </div>
 
@@ -270,12 +344,13 @@ const StudentMess = () => {
               </h3>
               <div className="flex flex-wrap gap-2">
                 {menu[selectedDay].specialItems.map((item, index) => (
-                  <span
+                  <button
                     key={index}
-                    className="px-3 py-1 bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-200 rounded-full text-sm"
+                    onClick={() => addToCart('specialItems', item)}
+                    className="px-3 py-1 bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-200 rounded-full text-sm hover:bg-yellow-200 dark:hover:bg-yellow-900/60 transition-colors"
                   >
-                    {item}
-                  </span>
+                    {item.name} ({formatCurrency(item.price || 0)})
+                  </button>
                 ))}
               </div>
             </div>
@@ -285,22 +360,35 @@ const StudentMess = () => {
 
       {/* Cart Modal */}
       {showCart && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setShowCart(false)}
+        >
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             className="bg-white dark:bg-gray-800 rounded-xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
-              Your Cart
-            </h2>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+                Your Cart
+              </h2>
+              <button
+                onClick={() => setShowCart(false)}
+                className="p-2 text-gray-500 hover:text-gray-800 dark:hover:text-white rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+                aria-label="Close cart"
+              >
+                <FaTimes />
+              </button>
+            </div>
 
             <div className="space-y-4">
               {Object.entries(cart).map(([mealType, items]) => (
                 items.length > 0 && (
                   <div key={mealType}>
                     <h3 className="font-medium text-gray-700 dark:text-gray-300 mb-2 capitalize">
-                      {mealType}
+                      {mealType === 'specialItems' ? 'Specials' : mealType}
                     </h3>
                     <div className="space-y-2">
                       {items.map((item, index) => (
@@ -308,9 +396,16 @@ const StudentMess = () => {
                           key={index}
                           className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-700 rounded-lg"
                         >
-                          <span className="text-gray-700 dark:text-gray-300">{item}</span>
+                          <div className="text-gray-700 dark:text-gray-300">
+                            <div>{item.name}</div>
+                            <div className="text-xs text-gray-500 dark:text-gray-400">
+                              {formatCurrency(item.price || 0)} x {item.quantity || 1}
+                            </div>
+                          </div>
                           <div className="flex items-center space-x-3">
-                            <span className="text-sm font-medium">₹50</span>
+                            <span className="text-sm font-medium">
+                              {formatCurrency((item.price || 0) * (item.quantity || 1))}
+                            </span>
                             <button
                               onClick={() => removeFromCart(mealType, index)}
                               className="p-1 text-red-600 hover:bg-red-100 dark:hover:bg-red-900/20 rounded transition-colors"
@@ -341,9 +436,6 @@ const StudentMess = () => {
                       <span className="font-medium text-gray-900 dark:text-white">Subtotal</span>
                       <span className="font-bold text-primary-600">{formatCurrency(getCartTotal())}</span>
                     </div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      * Each item is ₹50
-                    </p>
                   </div>
 
                   <div className="flex space-x-3 pt-4">
@@ -377,19 +469,32 @@ const StudentMess = () => {
 
       {/* Order History Modal */}
       {showHistory && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setShowHistory(false)}
+        >
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             className="bg-white dark:bg-gray-800 rounded-xl p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
-              Order History
-            </h2>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+                Order History
+              </h2>
+              <button
+                onClick={() => setShowHistory(false)}
+                className="p-2 text-gray-500 hover:text-gray-800 dark:hover:text-white rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+                aria-label="Close order history"
+              >
+                <FaTimes />
+              </button>
+            </div>
 
             <div className="space-y-4">
               {orders.length > 0 ? (
-                orders.map((order, index) => (
+                orders.map((order) => (
                   <div
                     key={order._id}
                     className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg"

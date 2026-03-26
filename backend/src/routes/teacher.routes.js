@@ -17,8 +17,10 @@ const {
   submitLeaveRequest,
   getProfile,
   updateProfile,
-  getSchedule
+  getSchedule,
+  getFees
 } = require('../controllers/teacher.controller');
+const { getTeacherComplaints, updateComplaintStatus } = require('../controllers/complaint.controller');
 
 // All routes require teacher authentication
 router.use(protect, authorize('teacher'));
@@ -29,6 +31,7 @@ router.put('/profile', updateProfile);
 
 // Dashboard
 router.get('/dashboard', getDashboard);
+router.get('/fees', getFees);
 
 // Schedule
 router.get('/schedule', getSchedule);
@@ -53,5 +56,9 @@ router.put('/assignments/:assignmentId/grade/:submissionId', gradeAssignment);
 
 // Leave
 router.post('/leave', submitLeaveRequest);
+
+// Complaints
+router.get('/complaints', getTeacherComplaints);
+router.put('/complaints/:id/status', updateComplaintStatus);
 
 module.exports = router;

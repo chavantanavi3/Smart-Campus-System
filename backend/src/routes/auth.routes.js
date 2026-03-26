@@ -12,11 +12,19 @@ const {
   getProfile,
   updateProfile,
   uploadPhoto,
+  getMe,
+  logout,
+  changePassword,
+  verifyToken,
+  activateAccount,
 } = require("../controllers/auth.controller");
 const { protect, authorize } = require("../middleware/auth.middleware");
 const { upload } = require("../middleware/upload.middleware");
+const { loginRateLimiter } = require("../middleware/rateLimit.middleware");
 
+// =====================
 // Validation rules
+// =====================
 const registerValidation = [
   body("name").notEmpty().withMessage("Name is required"),
   body("email").isEmail().withMessage("Please provide a valid email"),
@@ -24,7 +32,7 @@ const registerValidation = [
     .isLength({ min: 6 })
     .withMessage("Password must be at least 6 characters"),
   body("role")
-    .isIn(["student", "teacher", "parent"])
+    .isIn(["branchAdmin", "student", "teacher", "parent"])
     .withMessage("Invalid role"),
   body("branch")
     .if(body("role").equals("student"))
@@ -61,7 +69,11 @@ const registerValidation = [
 ];
 
 const loginValidation = [
-  body("email").isEmail().withMessage("Please provide a valid email"),
+  // normalizeEmail lowercases and trims the address so the lookup matches
+  body("email")
+    .isEmail()
+    .withMessage("Please provide a valid email")
+    .normalizeEmail(),
   body("password").notEmpty().withMessage("Password is required"),
 ];
 
@@ -75,21 +87,55 @@ const resetPasswordValidation = [
     .withMessage("Password must be at least 6 characters"),
 ];
 
+const changePasswordValidation = [
+  body("currentPassword").notEmpty().withMessage("Current password is required"),
+  body("newPassword")
+    .isLength({ min: 6 })
+    .withMessage("New password must be at least 6 characters"),
+];
+
+// =====================
 // Routes
+// =====================
+
+// Registration - only admin/superadmin can register new users
 router.post(
   "/register",
   protect,
-  authorize("admin", "super_admin"),
+  authorize("admin", "superadmin"),
   registerValidation,
-  register,
+  register
 );
-router.post("/login", loginValidation, login);
+
+// Login
+router.post("/login", loginRateLimiter, loginValidation, login);
+router.get("/verify-token", verifyToken);
+router.post("/activate-account", activateAccount);
+
+// Google login
 router.post("/google", googleLogin);
+
+// GitHub login
 router.post("/github", githubLogin);
+
+// Forgot password
 router.post("/forgot-password", forgotPasswordValidation, forgotPassword);
+
+// Reset password
 router.put("/reset-password/:token", resetPasswordValidation, resetPassword);
+
+// Get current user profile (protected)
 router.get("/profile", protect, getProfile);
+
+// Update profile
 router.put("/profile", protect, updateProfile);
+
+// Upload profile photo
 router.post("/upload-photo", protect, upload.single("photo"), uploadPhoto);
+
+// DeepSeek additions
+router.get("/me", protect, getMe);
+router.post("/logout", protect, logout);
+router.put("/change-password", protect, changePasswordValidation, changePassword);
 
 module.exports = router;

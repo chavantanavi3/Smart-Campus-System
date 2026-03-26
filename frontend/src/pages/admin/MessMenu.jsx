@@ -24,7 +24,13 @@ const AdminMessMenu = () => {
     lunch: [],
     snacks: [],
     dinner: [],
-    specialItems: []
+    specialItems: [],
+    cutoffTimes: {
+      breakfast: '08:30',
+      lunch: '12:30',
+      snacks: '16:30',
+      dinner: '20:30'
+    }
   })
 
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -44,7 +50,13 @@ const AdminMessMenu = () => {
           lunch: [],
           snacks: [],
           dinner: [],
-          specialItems: []
+          specialItems: [],
+          cutoffTimes: {
+            breakfast: '08:30',
+            lunch: '12:30',
+            snacks: '16:30',
+            dinner: '20:30'
+          }
         }
       }
       setMenu(menuData)
@@ -56,20 +68,30 @@ const AdminMessMenu = () => {
   }
 
   const handleEdit = (day) => {
+    const normalizeItems = (items) =>
+      (items || []).map((item) =>
+        typeof item === 'string' ? { name: item, price: 50 } : { name: item?.name || '', price: item?.price ?? 50 }
+      )
     setEditingDay(day)
     setEditForm({
-      breakfast: [...(menu[day]?.breakfast || [])],
-      lunch: [...(menu[day]?.lunch || [])],
-      snacks: [...(menu[day]?.snacks || [])],
-      dinner: [...(menu[day]?.dinner || [])],
-      specialItems: [...(menu[day]?.specialItems || [])]
+      breakfast: normalizeItems(menu[day]?.breakfast),
+      lunch: normalizeItems(menu[day]?.lunch),
+      snacks: normalizeItems(menu[day]?.snacks),
+      dinner: normalizeItems(menu[day]?.dinner),
+      specialItems: normalizeItems(menu[day]?.specialItems),
+      cutoffTimes: menu[day]?.cutoffTimes || {
+        breakfast: '08:30',
+        lunch: '12:30',
+        snacks: '16:30',
+        dinner: '20:30'
+      }
     })
   }
 
   const handleAddItem = (mealType) => {
     setEditForm({
       ...editForm,
-      [mealType]: [...editForm[mealType], '']
+      [mealType]: [...editForm[mealType], { name: '', price: 50 }]
     })
   }
 
@@ -80,9 +102,9 @@ const AdminMessMenu = () => {
     })
   }
 
-  const handleItemChange = (mealType, index, value) => {
+  const handleItemChange = (mealType, index, field, value) => {
     const newItems = [...editForm[mealType]]
-    newItems[index] = value
+    newItems[index] = { ...newItems[index], [field]: value }
     setEditForm({
       ...editForm,
       [mealType]: newItems
@@ -127,10 +149,18 @@ const AdminMessMenu = () => {
               <>
                 <input
                   type="text"
-                  value={item}
-                  onChange={(e) => handleItemChange(mealType, index, e.target.value)}
+                  value={item.name}
+                  onChange={(e) => handleItemChange(mealType, index, 'name', e.target.value)}
                   className="flex-1 input-field text-sm py-1.5"
                   placeholder={`Enter ${title.toLowerCase()} item`}
+                />
+                <input
+                  type="number"
+                  min="0"
+                  value={item.price}
+                  onChange={(e) => handleItemChange(mealType, index, 'price', e.target.value)}
+                  className="w-24 input-field text-sm py-1.5"
+                  placeholder="Price"
                 />
                 <button
                   type="button"
@@ -142,7 +172,7 @@ const AdminMessMenu = () => {
               </>
             ) : (
               <div className="flex-1 px-3 py-1.5 bg-gray-50 dark:bg-gray-700 rounded-lg text-sm text-gray-700 dark:text-gray-300">
-                {item}
+                {item.name} {item.price !== undefined && `₹${item.price}`}
               </div>
             )}
           </div>
@@ -217,7 +247,29 @@ const AdminMessMenu = () => {
                     <MealSection title="Lunch" icon={FaSun} mealType="lunch" items={editForm.lunch} />
                     <MealSection title="Snacks" icon={FaCookieBite} mealType="snacks" items={editForm.snacks} />
                     <MealSection title="Dinner" icon={FaMoon} mealType="dinner" items={editForm.dinner} />
-                    
+
+                    <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                      <h4 className="font-medium text-gray-900 dark:text-white mb-3">Order Cutoff Times</h4>
+                      <div className="grid grid-cols-2 gap-3">
+                        {['breakfast','lunch','snacks','dinner'].map((mt) => (
+                          <div key={mt}>
+                            <label className="block text-xs text-gray-500 mb-1 capitalize">{mt}</label>
+                            <input
+                              type="time"
+                              value={editForm.cutoffTimes?.[mt] || ''}
+                              onChange={(e) =>
+                                setEditForm({
+                                  ...editForm,
+                                  cutoffTimes: { ...editForm.cutoffTimes, [mt]: e.target.value }
+                                })
+                              }
+                              className="input-field text-sm py-1.5"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
                       <h4 className="font-medium text-gray-900 dark:text-white mb-3">Special Items</h4>
                       <div className="space-y-2">
@@ -225,14 +277,26 @@ const AdminMessMenu = () => {
                           <div key={index} className="flex items-center space-x-2">
                             <input
                               type="text"
-                              value={item}
+                              value={item.name}
                               onChange={(e) => {
                                 const newItems = [...editForm.specialItems]
-                                newItems[index] = e.target.value
+                                newItems[index] = { ...newItems[index], name: e.target.value }
                                 setEditForm({ ...editForm, specialItems: newItems })
                               }}
                               className="flex-1 input-field text-sm py-1.5"
                               placeholder="Special item"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              value={item.price}
+                              onChange={(e) => {
+                                const newItems = [...editForm.specialItems]
+                                newItems[index] = { ...newItems[index], price: e.target.value }
+                                setEditForm({ ...editForm, specialItems: newItems })
+                              }}
+                              className="w-24 input-field text-sm py-1.5"
+                              placeholder="Price"
                             />
                             <button
                               type="button"
@@ -252,7 +316,7 @@ const AdminMessMenu = () => {
                           type="button"
                           onClick={() => setEditForm({
                             ...editForm,
-                            specialItems: [...editForm.specialItems, '']
+                            specialItems: [...editForm.specialItems, { name: '', price: 50 }]
                           })}
                           className="w-full py-2 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg text-gray-500 dark:text-gray-400 hover:border-primary-500 hover:text-primary-600 transition-colors flex items-center justify-center space-x-2"
                         >
@@ -268,32 +332,32 @@ const AdminMessMenu = () => {
                       <div>
                         <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Breakfast</p>
                         <p className="text-sm text-gray-700 dark:text-gray-300">
-                          {menu[day]?.breakfast?.join(' • ') || 'No items'}
+                          {(menu[day]?.breakfast || []).map(i => `${i.name} ₹${i.price}`).join(' • ') || 'No items'}
                         </p>
                       </div>
                       <div>
                         <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Lunch</p>
                         <p className="text-sm text-gray-700 dark:text-gray-300">
-                          {menu[day]?.lunch?.join(' • ') || 'No items'}
+                          {(menu[day]?.lunch || []).map(i => `${i.name} ₹${i.price}`).join(' • ') || 'No items'}
                         </p>
                       </div>
                       <div>
                         <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Snacks</p>
                         <p className="text-sm text-gray-700 dark:text-gray-300">
-                          {menu[day]?.snacks?.join(' • ') || 'No items'}
+                          {(menu[day]?.snacks || []).map(i => `${i.name} ₹${i.price}`).join(' • ') || 'No items'}
                         </p>
                       </div>
                       <div>
                         <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Dinner</p>
                         <p className="text-sm text-gray-700 dark:text-gray-300">
-                          {menu[day]?.dinner?.join(' • ') || 'No items'}
+                          {(menu[day]?.dinner || []).map(i => `${i.name} ₹${i.price}`).join(' • ') || 'No items'}
                         </p>
                       </div>
                       {menu[day]?.specialItems?.length > 0 && (
                         <div>
                           <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Special</p>
                           <p className="text-sm text-primary-600 font-medium">
-                            {menu[day]?.specialItems?.join(' • ')}
+                            {(menu[day]?.specialItems || []).map(i => `${i.name} ₹${i.price}`).join(' • ')}
                           </p>
                         </div>
                       )}

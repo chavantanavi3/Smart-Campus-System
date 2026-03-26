@@ -4,10 +4,14 @@ import { FaExclamationTriangle } from 'react-icons/fa'
 import { studentAPI } from '../../services/api'
 import toast from 'react-hot-toast'
 import { motion, AnimatePresence } from 'framer-motion'
+import LocationPickerModal from '../common/LocationPickerModal'
+import { reverseGeocode } from '../../utils/reverseGeocode'
 
 const SOSButton = () => {
   const [isOpen, setIsOpen] = useState(false)
+  const [mapOpen, setMapOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [pickedLocation, setPickedLocation] = useState(null)
   const [formData, setFormData] = useState({
     alertType: 'emergency',
     description: '',
@@ -19,7 +23,21 @@ const SOSButton = () => {
     setLoading(true)
 
     try {
-      if (navigator.geolocation) {
+      if (pickedLocation) {
+        await studentAPI.triggerSOS({
+          latitude: pickedLocation.lat,
+          longitude: pickedLocation.lng,
+          ...formData
+        })
+        toast.success('SOS alert sent! Help is on the way.')
+        setIsOpen(false)
+        setFormData({
+          alertType: 'emergency',
+          description: '',
+          address: ''
+        })
+        setPickedLocation(null)
+      } else if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           async (position) => {
             await studentAPI.triggerSOS({
@@ -34,6 +52,7 @@ const SOSButton = () => {
               description: '',
               address: ''
             })
+            setPickedLocation(null)
           },
           () => {
             toast.error('Please enable location services for SOS alerts')
@@ -118,9 +137,10 @@ const SOSButton = () => {
                   <input
                     type="text"
                     value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    className="input-field"
+                    className="input-field cursor-pointer"
                     placeholder="Enter your current location"
+                    readOnly
+                    onClick={() => setMapOpen(true)}
                   />
                 </div>
 
@@ -145,6 +165,24 @@ const SOSButton = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <LocationPickerModal
+        isOpen={mapOpen}
+        onClose={() => setMapOpen(false)}
+        initialPosition={pickedLocation}
+        onSelect={(pos) => {
+          setPickedLocation(pos)
+          reverseGeocode(pos.lat, pos.lng)
+            .then((address) => {
+              setFormData((prev) => ({
+                ...prev,
+                address: address || prev.address
+              }))
+            })
+            .catch(() => {})
+          setMapOpen(false)
+        }}
+      />
     </>
   )
 }

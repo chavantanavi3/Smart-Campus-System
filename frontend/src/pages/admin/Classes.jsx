@@ -12,7 +12,7 @@ import {
   FaUserGraduate,
   FaClock
 } from 'react-icons/fa'
-import { adminAPI, teacherAPI } from '../../services/api'
+import { adminAPI } from '../../services/api'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 import toast from 'react-hot-toast'
 import { branches } from '../../data/branches'
@@ -48,14 +48,17 @@ const AdminClasses = () => {
   const fetchData = async () => {
     setLoading(true)
     try {
-      const [classesRes, teachersRes] = await Promise.all([
-        adminAPI.getClasses(filters),
-        adminAPI.getTeachers()
-      ])
-      setClasses(classesRes.data.classes)
-      setTeachers(teachersRes.data.teachers)
+      const classesRes = await adminAPI.getClasses(filters)
+      setClasses(classesRes.data.classes || [])
+      try {
+        const teachersRes = await adminAPI.getTeachers()
+        setTeachers(teachersRes.data.teachers || [])
+      } catch (_) {
+        setTeachers([])
+      }
     } catch (error) {
-      toast.error('Failed to fetch data')
+      setClasses([])
+      toast.error(error.response?.data?.message || 'Failed to fetch classes')
     } finally {
       setLoading(false)
     }

@@ -8,10 +8,7 @@ const classSchema = new mongoose.Schema({
   },
   branch: {
     type: String,
-    enum: [
-      'Computer Science', 'Information Technology', 'Electronics',
-      'Electrical', 'Mechanical', 'Civil', 'AIML', 'Data Science'
-    ],
+    trim: true,
     required: true
   },
   semester: {
@@ -53,6 +50,7 @@ const classSchema = new mongoose.Schema({
     startTime: String,
     endTime: String,
     subject: String,
+    room: String,
     teacher: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User'

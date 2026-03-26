@@ -1,72 +1,94 @@
-// backend/server.js
-const express = require('express');
-const mongoose = require('mongoose');
-const cors = require('cors');
-const dotenv = require('dotenv');
-const path = require('path');
+const express = require('express')
+const mongoose = require('mongoose')
+const cors = require('cors')
+const dotenv = require('dotenv')
+const path = require('path')
+const helmet = require('helmet')
+const morgan = require('morgan')
 
-// Load environment variables
-dotenv.config();
+dotenv.config()
 
-// Import routes
-const authRoutes = require('./src/routes/auth.routes');
-const adminRoutes = require('./src/routes/admin.routes');
-const teacherRoutes = require('./src/routes/teacher.routes');
-const studentRoutes = require('./src/routes/student.routes');
-const parentRoutes = require('./src/routes/parent.routes');
-const commonRoutes = require('./src/routes/common.routes');
+const authRoutes = require('./src/routes/auth.routes')
+const superAdminRoutes = require('./src/routes/superAdmin.routes')
+const adminRoutes = require('./src/routes/admin.routes')
+const teacherRoutes = require('./src/routes/teacher.routes')
+const studentRoutes = require('./src/routes/student.routes')
+const parentRoutes = require('./src/routes/parent.routes')
+const branchRoutes = require('./src/routes/branch.routes')
+const commonRoutes = require('./src/routes/common.routes')
 
-// Import middleware
-const { errorHandler } = require('./src/middleware/error.middleware');
+const { errorHandler } = require('./src/middleware/error.middleware')
 
-const app = express();
+const app = express()
 
-// Middleware
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
-  credentials: true
-}));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+const envOrigins = [
+  process.env.FRONTEND_URL,
+  ...(process.env.FRONTEND_URLS ? process.env.FRONTEND_URLS.split(',') : []),
+]
+  .map((value) => (value || '').trim())
+  .filter(Boolean)
 
-// Static files for uploads
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+const allowedOrigins = new Set([
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  ...envOrigins,
+])
 
-// Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/teacher', teacherRoutes);
-app.use('/api/student', studentRoutes);
-app.use('/api/parent', parentRoutes);
-app.use('/api', commonRoutes);
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow non-browser tools (curl, postman) and same-origin requests
+      if (!origin) return callback(null, true)
+      if (allowedOrigins.has(origin)) return callback(null, true)
+      return callback(new Error(`CORS blocked for origin: ${origin}`))
+    },
+    credentials: true,
+  })
+)
+app.use(express.json())
+app.use(express.urlencoded({ extended: true }))
+app.use(helmet())
+app.use(morgan('dev'))
 
-// Health check route
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')))
+
 app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'OK', message: 'Server is running' });
-});
+  res.status(200).json({
+    status: 'success',
+    message: 'Server is running',
+    timestamp: new Date().toISOString(),
+  })
+})
 
-// Error handling middleware
-app.use(errorHandler);
+app.use('/api/auth', authRoutes)
+app.use('/api/superadmin', superAdminRoutes)
+app.use('/api/admin', adminRoutes)
+app.use('/api/teacher', teacherRoutes)
+app.use('/api/student', studentRoutes)
+app.use('/api/parent', parentRoutes)
+app.use('/api/branch', branchRoutes)
+app.use('/api', commonRoutes)
 
-// Database connection
-mongoose.connect(process.env.MONGODB_URI)
+app.use(errorHandler)
+
+const PORT = Number(process.env.PORT) || 5000
+
+mongoose
+  .connect(process.env.MONGODB_URI)
   .then(() => {
-    console.log('✅ MongoDB connected successfully');
-    
-    // Start server after DB connection
-    const PORT = process.env.PORT || 5000;
-    app.listen(PORT, () => {
-      console.log(`🚀 Server running on port ${PORT}`);
-      console.log(`📁 Backend URL: http://localhost:${PORT}`);
-    });
+    console.log('MongoDB connected successfully')
+
+    const server = app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`)
+      console.log(`Backend URL: http://localhost:${PORT}`)
+    })
+
+    process.on('unhandledRejection', (err) => {
+      console.error('Unhandled Rejection:', err)
+      server.close(() => process.exit(1))
+    })
   })
   .catch((err) => {
-    console.error('❌ MongoDB connection error:', err);
-    process.exit(1);
-  });
-
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err) => {
-  console.log('❌ Unhandled Rejection:', err);
-  server.close(() => process.exit(1));
-});
+    console.error('MongoDB connection error:', err)
+    process.exit(1)
+  })

@@ -18,7 +18,7 @@ const createSuperAdmin = async () => {
       name: 'Super Admin',
       email: 'superadmin@campus.edu',
       password: 'SuperAdmin@123',
-      role: 'super_admin',
+      role: 'superadmin',
       college: 'COEP', // Super admin can have any college
       isActive: true,
       createdAt: new Date()
@@ -47,7 +47,7 @@ const createSuperAdmin = async () => {
     console.log('===================================');
     console.log('📧 Email:', superAdminData.email);
     console.log('🔑 Password:', superAdminData.password);
-    console.log('👑 Role: super_admin');
+    console.log('👑 Role: superadmin');
     console.log('🆔 ID:', result.insertedId);
     console.log('\n👉 Use these credentials to login and create college admins:');
     console.log(`   http://localhost:5173/login`);

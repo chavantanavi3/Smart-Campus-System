@@ -33,7 +33,7 @@ const paymentSchema = new mongoose.Schema({
   },
   paymentMethod: {
     type: String,
-    enum: ['card', 'upi', 'netbanking', 'cash'],
+    enum: ['card', 'upi', 'netbanking', 'wallet', 'cash'],
     required: true
   },
   paymentDate: {
